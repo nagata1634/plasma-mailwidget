@@ -7,8 +7,8 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
-// Task Widget: Thunderbird's open tasks grouped by due date; tick to complete, + to add.
-// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819), which the Thunderbird add-on keeps up to date.
+// Task Widget: open tasks grouped by due date; tick to complete, + to add.
+// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819): Google Tasks directly, or a background Thunderbird.
 PlasmoidItem {
     id: root
 
@@ -32,7 +32,7 @@ PlasmoidItem {
     preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
     readonly property var open: tasks.filter(t => !doneIds[t.id])
     toolTipMainText: i18n("Tasks")
-    toolTipSubText: !alive ? i18n("Thunderbird is not connected") : i18np("%1 open task", "%1 open tasks", open.length)
+    toolTipSubText: !alive ? i18n("Not connected") : i18np("%1 open task", "%1 open tasks", open.length)
 
     function dueDate(t) {
         if (!t.due) return null;
@@ -398,8 +398,8 @@ PlasmoidItem {
                     wrapMode: Text.WordWrap
                     opacity: 0.7
                     visible: !root.needsSetup && root.open.length === 0
-                    text: !root.alive && root.tasks.length === 0 ? i18n("Thunderbird is not connected.\nRun the Mail Widget's contents/install-bridge.sh once.")
-                        : root.lists.length === 0 ? i18n("No task lists yet.\nAdd your Google task lists in the widget's Thunderbird (Provider for Google Calendar).")
+                    text: !root.alive && root.tasks.length === 0 ? i18n("The helper is not running.\nRun the Mail Widget's contents/install-bridge.sh once.")
+                        : root.lists.length === 0 ? i18n("No task lists yet.")
                         : i18n("All done")
                 }
             }

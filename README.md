@@ -15,7 +15,9 @@ kpackagetool6 -t Plasma/Applet -i package          # メール
 kpackagetool6 -t Plasma/Applet -i task-package     # ToDo
 kpackagetool6 -t Plasma/Applet -i calendar-package # 予定
 ```
-中継は `install-bridge.sh` が、ウィジェット用の Thunderbird も裏で用意します。Gmail と Google ToDo は Thunderbird なしで直接読みますが、今の入れ方では一緒に入ります。要るもの: Python 3（`dateutil`）、`secret-tool`（libsecret）、Flatpak の Thunderbird。
+要るもの: Python 3、`secret-tool`（libsecret）。予定のウィジェットを使うなら `python3-dateutil` も。
+
+Gmail と Google ToDo は直接読むので、**Thunderbird は要りません**。Gmail 以外のメールや予備として裏で動かしたいときだけ、`install-bridge.sh --thunderbird`。
 
 ## Google につなぐ
 ウィジェットを置くと、鍵が無いときだけ手順と入力欄が出ます。**自分の** Google Cloud で作った「デスクトップ アプリ」のクライアント ID とシークレットを入れて、「確認して始める」を押します。

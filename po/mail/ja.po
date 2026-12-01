@@ -153,3 +153,12 @@ msgstr "まだつながっていません"
 
 msgid "Make it larger to set it up"
 msgstr "広げると設定できます"
+
+msgid "Not connected"
+msgstr "つながっていません"
+
+msgid "Open mail"
+msgstr "メールを開く"
+
+msgid "The mail cannot be read right now. It is tried again by itself."
+msgstr "いまメールを読めません。自動でもう一度試します。"

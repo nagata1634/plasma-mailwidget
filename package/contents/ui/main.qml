@@ -6,8 +6,8 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
-// Mail Widget: an iOS-style view of the Thunderbird inbox.
-// Data comes from the local helper (mailbridge, 127.0.0.1:47819), which the Thunderbird add-on keeps up to date.
+// Mail Widget: an iOS-style view of the inbox.
+// Data comes from the local helper (mailbridge, 127.0.0.1:47819): Gmail directly, or a background Thunderbird.
 PlasmoidItem {
     id: root
 
@@ -40,7 +40,7 @@ PlasmoidItem {
     preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
     Plasmoid.icon: unread > 0 ? "mail-unread-new" : "mail-message"
     toolTipMainText: i18n("Mail")
-    toolTipSubText: !alive ? i18n("Thunderbird is not connected") : unread > 0 ? i18np("%1 unread", "%1 unread", unread) : i18n("No unread mail")
+    toolTipSubText: !alive ? i18n("Not connected") : unread > 0 ? i18np("%1 unread", "%1 unread", unread) : i18n("No unread mail")
 
     P5Support.DataSource {
         id: exec
@@ -52,8 +52,8 @@ PlasmoidItem {
         function run(cmd) { connectSource(cmd); }
     }
 
-    function openApp() { // the normal Thunderbird (installed by install-bridge.sh)
-        exec.run("sh -c 'setsid -f \"$HOME/.local/bin/mailwidget-open-app\" >/dev/null 2>&1'");
+    function openApp() { // the normal Thunderbird if it was set up (install-bridge.sh --thunderbird), otherwise Gmail in the browser
+        exec.run("sh -c 'a=\"$HOME/.local/bin/mailwidget-open-app\"; if [ -x \"$a\" ]; then setsid -f \"$a\"; else setsid -f xdg-open https://mail.google.com/; fi >/dev/null 2>&1'");
         if (!onDesktop) root.expanded = false;
     }
 
@@ -102,7 +102,7 @@ PlasmoidItem {
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
-            text: i18n("Open Thunderbird")
+            text: i18n("Open mail")
             icon.name: "mail-folder-inbox"
             onTriggered: root.openApp()
         },
@@ -171,7 +171,7 @@ PlasmoidItem {
             }
             TapHandler { onTapped: root.openApp() }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            PlasmaComponents.ToolTip { text: root.alive ? i18n("Open Thunderbird") : i18n("Thunderbird is not connected") }
+            PlasmaComponents.ToolTip { text: root.alive ? i18n("Open mail") : i18n("Not connected") }
         }
         component Compose: Rectangle {
             width: full.gu * 2.4; height: width; radius: width / 2
@@ -300,7 +300,7 @@ PlasmoidItem {
                     wrapMode: Text.WordWrap
                     opacity: 0.7
                     text: !root.bridge ? i18n("The helper is not running.\nRun contents/install-bridge.sh once.")
-                        : !root.alive ? i18n("Thunderbird is not connected.\nStart Thunderbird (systemctl --user start thunderbird-bg).")
+                        : !root.alive ? i18n("The mail cannot be read right now. It is tried again by itself.")
                         : i18n("No mail in the inbox")
                 }
             }

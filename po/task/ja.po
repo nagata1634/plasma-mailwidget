@@ -155,3 +155,12 @@ msgstr "広げると設定できます"
 
 msgid "%1 more"
 msgstr "ほか %1 件"
+
+msgid "Not connected"
+msgstr "つながっていません"
+
+msgid "No task lists yet."
+msgstr "ToDo のリストがまだありません。"
+
+msgid "The helper is not running.\nRun the Mail Widget's contents/install-bridge.sh once."
+msgstr "仲介が動いていません。\nMail Widget の contents/install-bridge.sh を 1 回実行してください。"
