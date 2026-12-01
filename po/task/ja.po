@@ -1,0 +1,157 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "General"
+msgstr "全般"
+
+msgid "Add new tasks to:"
+msgstr "新しい ToDo の追加先:"
+
+msgid "The lists come from the widget's Thunderbird. For Google Tasks, install the add-on “Provider for Google Calendar” there and add your Google account's task lists."
+msgstr "リストはウィジェット用の Thunderbird から来ます。Google ToDo は、そこにアドオン「Provider for Google Calendar」を入れて、Google アカウントの ToDo のリストを追加してください。"
+
+msgid "Tasks"
+msgstr "ToDo"
+
+msgid "Thunderbird is not connected"
+msgstr "Thunderbird とつながっていません"
+
+msgid "%1 open task"
+msgid_plural "%1 open tasks"
+msgstr[0] "未完了 %1 件"
+
+msgid "Overdue"
+msgstr "期限切れ"
+
+msgid "Today"
+msgstr "今日"
+
+msgid "Tomorrow"
+msgstr "明日"
+
+msgid "Later"
+msgstr "これから"
+
+msgid "No due date"
+msgstr "期限なし"
+
+msgctxt "due date, Qt format"
+msgid "MMM d"
+msgstr "M月d日"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "New task"
+msgstr "新しい ToDo"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Mark as done"
+msgstr "完了にする"
+
+msgid "Thunderbird is not connected.\nRun the Mail Widget's contents/install-bridge.sh once."
+msgstr "Thunderbird とつながっていません。\nMail Widget の contents/install-bridge.sh を 1 回実行してください。"
+
+msgid "No task lists yet.\nAdd your Google task lists in the widget's Thunderbird (Provider for Google Calendar)."
+msgstr "ToDo のリストがまだありません。\nウィジェット用の Thunderbird で、Google の ToDo のリストを追加してください（Provider for Google Calendar）。"
+
+msgid "All done"
+msgstr "すべて完了"
+
+msgid "Refresh"
+msgstr "更新"
+
+msgid "The client ID looks wrong. It ends with .apps.googleusercontent.com"
+msgstr "クライアント ID の形が違います。最後は .apps.googleusercontent.com です"
+
+msgid "The client secret looks wrong."
+msgstr "クライアント シークレットの形が違います。"
+
+msgid "Google did not accept the ID and secret. Check both."
+msgstr "Google が ID とシークレットを受け付けませんでした。両方を確かめてください。"
+
+msgid "The permission was not given. Nothing was saved."
+msgstr "許可されませんでした。何も保存していません。"
+
+msgid "No answer from the browser. Try again."
+msgstr "ブラウザから返事がありません。もう一度試してください。"
+
+msgid "The permission was incomplete. Leave the box ticked on Google's page."
+msgstr "許可が足りません。Google の画面のチェックを外さないでください。"
+
+msgid "The API is not enabled in your project. Do step 2, wait a minute and try again."
+msgstr "プロジェクトで API が有効になっていません。手順 2 をして、1 分待ってからもう一度試してください。"
+
+msgid "Could not save to the wallet. Open the wallet and try again."
+msgstr "ウォレットに保存できません。ウォレットを開いて、もう一度試してください。"
+
+msgid "Could not reach Google. Try again."
+msgstr "Google につながりません。もう一度試してください。"
+
+msgid "It did not work (%1)."
+msgstr "うまくいきませんでした（%1）。"
+
+msgid "The wallet is closed"
+msgstr "ウォレットが閉じています"
+
+msgid "Connect to Gmail"
+msgstr "Gmail につなぐ"
+
+msgid "Connect to Google Tasks"
+msgstr "Google ToDo につなぐ"
+
+msgid "The key was saved before but cannot be read now. Open the wallet, then press the button."
+msgstr "鍵は前に保存しましたが、今は読めません。ウォレットを開いてから、ボタンを押してください。"
+
+msgid "Read again"
+msgstr "もう一度読む"
+
+msgid "1. Make a project in Google Cloud"
+msgstr "1. Google Cloud でプロジェクトを作る"
+
+msgid "2. Enable the API"
+msgstr "2. API を有効にする"
+
+msgid "3. Set up the consent screen and add yourself as a user"
+msgstr "3. 同意画面を作り、自分を利用者に加える"
+
+msgid "4. Make a client of the type \"Desktop app\""
+msgstr "4. 種類が「デスクトップ アプリ」のクライアントを作る"
+
+msgid "5. Enter the two codes here"
+msgstr "5. 2 つのコードをここに入れる"
+
+msgid "Client ID"
+msgstr "クライアント ID"
+
+msgid "Client secret"
+msgstr "クライアント シークレット"
+
+msgid "Check and start"
+msgstr "確認して始める"
+
+msgid "The codes are kept in the wallet, and only after Google accepted them."
+msgstr "コードは、Google が受け付けた後に、ウォレットにだけ保存します。"
+
+msgid "Only sender, subject and date are read, never the text."
+msgstr "読むのは差出人・件名・日時だけで、本文は読みません。"
+
+msgid "Allow it on Google's page in your browser. Reading starts by itself."
+msgstr "ブラウザの Google の画面で許可してください。読み込みは自動で始まります。"
+
+msgid "If the page says invalid_client, the client ID is wrong: cancel and check it."
+msgstr "画面に invalid_client と出たら、クライアント ID が違います。取り消して確かめてください。"
+
+msgid "Not connected yet"
+msgstr "まだつながっていません"
+
+msgid "Make it larger to set it up"
+msgstr "広げると設定できます"
+
+msgid "%1 more"
+msgstr "ほか %1 件"

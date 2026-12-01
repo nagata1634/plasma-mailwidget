@@ -1,0 +1,20 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "dev.yuya.calendarwidget",
+    "Name": "Calendar Widget",
+    "Name[ja]": "カレンダーのウィジェット",
+    "Description": "Upcoming events from Thunderbird's calendars as an iOS-style widget (small / medium / large), with per-calendar notifications. Needs the Mail Widget's helper.",
+    "Description[ja]": "Thunderbird のカレンダーの予定を iOS 風のウィジェットに（大・中・小）。カレンダーごとに通知を選べる。Mail Widget の仲介が必要",
+    "Icon": "view-calendar",
+    "Category": "Date and Time",
+    "Authors": [{ "Name": "nagata1634" }],
+    "Version": "0.1",
+    "License": "MIT",
+    "Website": "https://github.com/nagata1634/plasma-mailwidget",
+    "BugReportUrl": "https://github.com/nagata1634/plasma-mailwidget/issues",
+    "FormFactors": ["desktop", "panel"]
+  },
+  "X-Plasma-API-Minimum-Version": "6.0",
+  "X-Koma": { "version": 1, "sizes": ["5x3", "2x2"] }
+}

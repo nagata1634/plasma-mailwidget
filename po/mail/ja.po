@@ -1,0 +1,155 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "General"
+msgstr "全般"
+
+msgid "Small"
+msgstr "小"
+
+msgid "Medium"
+msgstr "中"
+
+msgid "Large"
+msgstr "大"
+
+msgid "Size:"
+msgstr "大きさ:"
+
+msgid "Refresh every (seconds):"
+msgstr "更新の間隔（秒）:"
+
+msgid "To change the size on the desktop, drag the widget's corner in edit mode. With Auto the layout follows the box; the number of messages follows its height."
+msgstr "デスクトップでの大きさは、編集モードでウィジェットの角をドラッグして変えます。「自動」ではレイアウトが枠の形に合わせて変わり、件数は高さに合わせて増減します。"
+
+msgid "Mail"
+msgstr "メール"
+
+msgid "New message"
+msgstr "新規作成"
+
+msgid "Open Thunderbird"
+msgstr "Thunderbird を開く"
+
+msgid "No mail in the inbox"
+msgstr "受信箱にメールはありません"
+
+msgid "No unread mail"
+msgstr "未読はありません"
+
+msgid "Thunderbird is not connected"
+msgstr "Thunderbird とつながっていません"
+
+msgid "The helper is not running.\nRun contents/install-bridge.sh once."
+msgstr "仲介が動いていません。\ncontents/install-bridge.sh を 1 回実行してください。"
+
+msgid "Thunderbird is not connected.\nStart Thunderbird (systemctl --user start thunderbird-bg)."
+msgstr "Thunderbird とつながっていません。\nThunderbird を起動してください（systemctl --user start thunderbird-bg）。"
+
+msgctxt "date of a message from this year, Qt format"
+msgid "MMM d"
+msgstr "M月d日"
+
+msgctxt "date of a message from an earlier year, Qt format"
+msgid "yyyy/M/d"
+msgstr "yyyy/M/d"
+
+msgid "%1 unread"
+msgid_plural "%1 unread"
+msgstr[0] "未読 %1 件"
+
+msgid "Auto (fit the box)"
+msgstr "自動（枠に合わせる）"
+
+msgid "The client ID looks wrong. It ends with .apps.googleusercontent.com"
+msgstr "クライアント ID の形が違います。最後は .apps.googleusercontent.com です"
+
+msgid "The client secret looks wrong."
+msgstr "クライアント シークレットの形が違います。"
+
+msgid "Google did not accept the ID and secret. Check both."
+msgstr "Google が ID とシークレットを受け付けませんでした。両方を確かめてください。"
+
+msgid "The permission was not given. Nothing was saved."
+msgstr "許可されませんでした。何も保存していません。"
+
+msgid "No answer from the browser. Try again."
+msgstr "ブラウザから返事がありません。もう一度試してください。"
+
+msgid "The permission was incomplete. Leave the box ticked on Google's page."
+msgstr "許可が足りません。Google の画面のチェックを外さないでください。"
+
+msgid "The API is not enabled in your project. Do step 2, wait a minute and try again."
+msgstr "プロジェクトで API が有効になっていません。手順 2 をして、1 分待ってからもう一度試してください。"
+
+msgid "Could not save to the wallet. Open the wallet and try again."
+msgstr "ウォレットに保存できません。ウォレットを開いて、もう一度試してください。"
+
+msgid "Could not reach Google. Try again."
+msgstr "Google につながりません。もう一度試してください。"
+
+msgid "It did not work (%1)."
+msgstr "うまくいきませんでした（%1）。"
+
+msgid "The wallet is closed"
+msgstr "ウォレットが閉じています"
+
+msgid "Connect to Gmail"
+msgstr "Gmail につなぐ"
+
+msgid "Connect to Google Tasks"
+msgstr "Google ToDo につなぐ"
+
+msgid "The key was saved before but cannot be read now. Open the wallet, then press the button."
+msgstr "鍵は前に保存しましたが、今は読めません。ウォレットを開いてから、ボタンを押してください。"
+
+msgid "Read again"
+msgstr "もう一度読む"
+
+msgid "1. Make a project in Google Cloud"
+msgstr "1. Google Cloud でプロジェクトを作る"
+
+msgid "2. Enable the API"
+msgstr "2. API を有効にする"
+
+msgid "3. Set up the consent screen and add yourself as a user"
+msgstr "3. 同意画面を作り、自分を利用者に加える"
+
+msgid "4. Make a client of the type \"Desktop app\""
+msgstr "4. 種類が「デスクトップ アプリ」のクライアントを作る"
+
+msgid "5. Enter the two codes here"
+msgstr "5. 2 つのコードをここに入れる"
+
+msgid "Client ID"
+msgstr "クライアント ID"
+
+msgid "Client secret"
+msgstr "クライアント シークレット"
+
+msgid "Check and start"
+msgstr "確認して始める"
+
+msgid "The codes are kept in the wallet, and only after Google accepted them."
+msgstr "コードは、Google が受け付けた後に、ウォレットにだけ保存します。"
+
+msgid "Only sender, subject and date are read, never the text."
+msgstr "読むのは差出人・件名・日時だけで、本文は読みません。"
+
+msgid "Allow it on Google's page in your browser. Reading starts by itself."
+msgstr "ブラウザの Google の画面で許可してください。読み込みは自動で始まります。"
+
+msgid "If the page says invalid_client, the client ID is wrong: cancel and check it."
+msgstr "画面に invalid_client と出たら、クライアント ID が違います。取り消して確かめてください。"
+
+msgid "Cancel"
+msgstr "取り消す"
+
+msgid "Not connected yet"
+msgstr "まだつながっていません"
+
+msgid "Make it larger to set it up"
+msgstr "広げると設定できます"

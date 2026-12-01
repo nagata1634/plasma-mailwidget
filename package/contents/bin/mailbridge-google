@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Google への許可（デスクトップアプリ・個人用）。鍵と許可は Secret Service（KDE では KWallet）にだけ置く。
+  mailbridge-google login tasks|mail   許可の URL を出し、許可を受け取って保存する
+  mailbridge-google check tasks|mail   読めるか確かめる（件数だけ出す）
+"""
+import base64
+import hashlib
+import os
+import secrets
+import sys
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from mailbridge_google import SCOPES, GoogleError, Mail, Tasks, client, save, token_request  # noqa: E402
+
+AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+
+
+def login(service):
+    c, state, verifier, got = client(service), secrets.token_urlsafe(24), secrets.token_urlsafe(64), {}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+            ok = secrets.compare_digest(q.get("state", ""), state)
+            if ok and ("code" in q or "error" in q):
+                got.update(q)
+            body = ("許可を受け取りました。この画面は閉じて構いません。" if ok and "code" in q else "許可を受け取れませんでした。").encode()
+            self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    srv.timeout = 5
+    redirect = f"http://127.0.0.1:{srv.server_port}"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    print(AUTH + "?" + urllib.parse.urlencode({
+        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": SCOPES[service], "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}), flush=True)
+    end = time.time() + 1800
+    while not got and time.time() < end:
+        srv.handle_request()
+    if "code" not in got:
+        sys.exit("許可されませんでした: " + got.get("error", "時間切れ"))
+    t = token_request({"client_id": c["client_id"], "client_secret": c["client_secret"], "code": got["code"], "code_verifier": verifier,
+              "grant_type": "authorization_code", "redirect_uri": redirect})
+    if "refresh_token" not in t or SCOPES[service] not in t.get("scope", "").split():
+        sys.exit("求めた許可が付いていません")
+    save(service, "refresh", f"KDE widget: {service} refresh token", t["refresh_token"])
+    print("保存しました", flush=True)
+
+
+def check(service):
+    if service == "google-mail":
+        d = Mail().collect()
+        print("受信箱", len(d["messages"]), "件・未読", d["unread"])
+    else:
+        d = Tasks().collect()
+        print("リスト", len(d["lists"]), "件・未完了", len(d["tasks"]), "件")
+
+
+if __name__ == "__main__":
+    try:
+        run, service = {"login": login, "check": check}.get(sys.argv[1] if len(sys.argv) > 1 else ""), "google-" + (sys.argv[2] if len(sys.argv) > 2 else "")
+        if not run or service not in SCOPES:
+            sys.exit(__doc__)
+        run(service)
+    except GoogleError as e:
+        sys.exit(f"Google: {e}")

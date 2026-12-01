@@ -1,0 +1,16 @@
+[Unit]
+Description=Thunderbird for the Mail Widget (its own profile and app id "thunderbird-widget"; the normal Thunderbird is untouched)
+PartOf=graphical-session.target
+After=graphical-session.target mailbridge.service
+Wants=mailbridge.service
+
+[Service]
+ExecStart=@THUNDERBIRD@ --name thunderbird-widget --class thunderbird-widget --profile @PROFILE@
+# Quitting from the menu brings it back hidden after a few seconds. To really stop: systemctl --user stop thunderbird-bg
+Restart=always
+RestartSec=5
+# Flatpak moves the app out of this service's cgroup, so stop it explicitly (only the widget's instance, matched by its app id)
+ExecStop=-/usr/bin/pkill -f -- "--class thunderbird-widget"
+
+[Install]
+WantedBy=graphical-session.target

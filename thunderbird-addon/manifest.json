@@ -1,0 +1,86 @@
+{
+  "manifest_version": 2,
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDescription__",
+  "version": "1.7",
+  "author": "nagata1634",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "mailwidget@nagata1634.github.io",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "notifications",
+    "compose",
+    "storage",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "icons": {
+    "64": "icon.svg"
+  },
+  "default_locale": "en",
+  "homepage_url": "https://github.com/nagata1634/plasma-mailwidget",
+  "options_ui": {
+    "page": "options.html",
+    "browser_style": false
+  },
+  "experiment_apis": {
+    "calendar_calendars": {
+      "schema": "experiments/calendar/schema/calendar-calendars.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiments/calendar/parent/ext-calendar-calendars.js",
+        "paths": [
+          [
+            "calendar",
+            "calendars"
+          ]
+        ]
+      }
+    },
+    "calendar_items": {
+      "schema": "experiments/calendar/schema/calendar-items.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiments/calendar/parent/ext-calendar-items.js",
+        "paths": [
+          [
+            "calendar",
+            "items"
+          ]
+        ]
+      }
+    },
+    "calendar_provider": {
+      "schema": "experiments/calendar/schema/calendar-provider.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiments/calendar/parent/ext-calendar-provider.js",
+        "events": [
+          "startup"
+        ],
+        "paths": [
+          [
+            "calendar",
+            "provider"
+          ]
+        ]
+      }
+    }
+  }
+}

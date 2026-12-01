@@ -1,0 +1,163 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "General"
+msgstr "全般"
+
+msgid "Size:"
+msgstr "大きさ:"
+
+msgid "Small"
+msgstr "小"
+
+msgid "Medium"
+msgstr "中"
+
+msgid "Large"
+msgstr "大"
+
+msgid "Calendars"
+msgstr "カレンダー"
+
+msgid "No calendars yet. Copy a calendar's secret iCal address, then run: mailbridge-calendar add"
+msgstr "カレンダーがまだありません。カレンダーの「iCal 形式の非公開アドレス」をコピーしてから mailbridge-calendar add を実行してください。"
+
+msgid "Notify"
+msgstr "通知する"
+
+msgid "Show only"
+msgstr "表示だけ"
+
+msgid "Hide"
+msgstr "出さない"
+
+msgid "Notifications use the reminders set on each event (e.g. in Google Calendar)."
+msgstr "通知は、予定ごとに設定した通知（Google カレンダーなど）の時刻に出ます。"
+
+msgid "Opening"
+msgstr "開き方"
+
+msgid "Open with:"
+msgstr "開くコマンド:"
+
+msgid "Day view URL:"
+msgstr "日の表示の URL:"
+
+msgid "New event URL:"
+msgstr "新しい予定の URL:"
+
+msgid "{url} is replaced by the address; {y} {m} {d} by the date."
+msgstr "{url} はアドレスに、{y} {m} {d} は日付に置き換わります。"
+
+msgid "Next: %1 (%2)"
+msgstr "次: %1（%2）"
+
+msgid "No upcoming events"
+msgstr "これからの予定はありません"
+
+msgid "Today"
+msgstr "今日"
+
+msgid "Tomorrow"
+msgstr "明日"
+
+msgctxt "day heading in the list, Qt format"
+msgid "ddd, MMM d"
+msgstr "M月d日（ddd）"
+
+msgctxt "month heading, Qt format"
+msgid "MMMM yyyy"
+msgstr "yyyy年M月"
+
+msgid "All day"
+msgstr "終日"
+
+msgid "Open today"
+msgstr "今日を開く"
+
+msgid "New event"
+msgstr "新しい予定"
+
+msgid "The helper is not running.\nRun the Mail Widget's contents/install-bridge.sh once."
+msgstr "仲介が動いていません。\nMail Widget の contents/install-bridge.sh を 1 回実行してください。"
+
+msgid "No calendars yet.\nCopy a calendar's secret iCal address, then run: mailbridge-calendar add"
+msgstr "カレンダーがまだありません。\n「iCal 形式の非公開アドレス」をコピーしてから\nmailbridge-calendar add を実行してください。"
+
+msgid "Open in calendar"
+msgstr "カレンダーで開く"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Show:"
+msgstr "表示:"
+
+msgid "Upcoming events"
+msgstr "予定の一覧"
+
+msgid "Month"
+msgstr "月のカレンダー"
+
+msgid "Remove this calendar"
+msgstr "このカレンダーを外す"
+
+msgid "Add a calendar"
+msgstr "カレンダーを追加"
+
+msgid "Address:"
+msgstr "アドレス:"
+
+msgid "Paste the secret address in iCal format"
+msgstr "「iCal 形式の非公開アドレス」を貼り付け"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Reading the calendar…"
+msgstr "カレンダーを読んでいます…"
+
+msgid "Added “%1” (%2 events)."
+msgstr "「%1」を追加しました（予定 %2 件）。"
+
+msgid "This calendar is already added."
+msgstr "このカレンダーはもう追加してあります。"
+
+msgid "That is not an https:// address. Copy the “Secret address in iCal format”."
+msgstr "https:// で始まるアドレスではありません。「iCal 形式の非公開アドレス」をコピーしてください。"
+
+msgid "Could not read that address. Check it and try again."
+msgstr "そのアドレスを読めませんでした。確かめてもう一度試してください。"
+
+msgid "Google Calendar: Settings and sharing → Integrate calendar → “Secret address in iCal format”. Notifications use the reminders set on each event."
+msgstr "Google カレンダー: 設定と共有 → カレンダーの統合 →「iCal 形式の非公開アドレス」。通知は、予定ごとに設定した通知の時刻に出ます。"
+
+msgid "The helper is not running. Run the Mail Widget's contents/install-bridge.sh once."
+msgstr "仲介が動いていません。Mail Widget の contents/install-bridge.sh を 1 回実行してください。"
+
+msgid "Previous month"
+msgstr "前の月"
+
+msgid "Next month"
+msgstr "次の月"
+
+msgid "No events"
+msgstr "予定はありません"
+
+msgid "Auto (fit the box)"
+msgstr "自動（枠に合わせる）"
+
+msgid "No calendars yet.\nAdd one in the widget's settings."
+msgstr "カレンダーがまだありません。\nウィジェットの設定で追加してください。"
+
+msgid "Follows the widget's box: small = today's events, medium = the month, wide = the month and the agenda. Resize it on the desktop in edit mode."
+msgstr "ウィジェットの枠に合わせて変わります。小さい枠＝今日の予定、中くらいの枠＝月のカレンダー、横に広い枠＝月のカレンダーと予定の一覧。大きさはデスクトップの編集モードで角をドラッグして変えます。"
+
+msgid "{y} {m} {d} are replaced by the date. Pages open in the browser set in System Settings → Default Applications."
+msgstr "{y} {m} {d} は日付に置き換わります。ページは「システム設定 → 既定のアプリケーション」で設定したブラウザで開きます。"

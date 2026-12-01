@@ -1,0 +1,20 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "dev.yuya.mailwidget",
+    "Name": "Mail Widget",
+    "Name[ja]": "メールのウィジェット",
+    "Description": "Your Thunderbird inbox as an iOS-style widget: newest mail first, read mail dimmed, click to open the message (small / medium / large; unread count in a panel)",
+    "Description[ja]": "Thunderbird の受信箱を iOS 風のウィジェットに。新しい順・既読は薄く・押すとそのメールが開く（大・中・小。パネルでは未読の件数）",
+    "Icon": "mail-message",
+    "Category": "Online Services",
+    "Authors": [{ "Name": "nagata1634" }],
+    "Version": "0.1",
+    "License": "MIT",
+    "Website": "https://github.com/nagata1634/plasma-mailwidget",
+    "BugReportUrl": "https://github.com/nagata1634/plasma-mailwidget/issues",
+    "FormFactors": ["desktop", "panel"]
+  },
+  "X-Plasma-API-Minimum-Version": "6.0",
+  "X-Koma": { "version": 1, "sizes": ["4x2", "2x1", "4x4"] }
+}

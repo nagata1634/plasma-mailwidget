@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <!-- per calendar: notify / show / hide, as JSON {"calendarId": "level"} (unknown calendars: show) -->
+    <entry name="levels" type="String"><default>{}</default></entry>
+    <!-- the day view to open; {y} {m} {d} are replaced -->
+    <entry name="dayUrl" type="String"><default>https://calendar.google.com/calendar/r/day/{y}/{m}/{d}</default></entry>
+    <entry name="newUrl" type="String"><default>https://calendar.google.com/calendar/r/eventedit</default></entry>
+  </group>
+</kcfg>

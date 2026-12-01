@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Calendar Widget のカレンダー（iCalendar / ICS の購読）を登録する。URL は秘密の鍵と同じ扱いで、表示しない。
+
+  mailbridge-calendar add      クリップボードの ICS の URL を登録する（名前は ICS の X-WR-CALNAME）
+  mailbridge-calendar list     登録したカレンダーの名前と件数（URL は出さない）
+  mailbridge-calendar remove <番号>
+  mailbridge-calendar check    クリップボードの URL を登録せずに読み、予定・繰り返し・通知（VALARM）の数だけ出す
+
+登録先は ~/.config/mailbridge/calendars.json（600）。mailbridge が 10 分ごとに読み直す。
+"""
+import json
+import os
+import subprocess
+import sys
+import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from mailbridge_ics import fetch, parse_calendar  # noqa: E402
+
+CONF = os.path.expanduser("~/.config/mailbridge/calendars.json")
+
+
+def load() -> list:
+    try:
+        with open(CONF) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def save(cals: list) -> None:
+    os.makedirs(os.path.dirname(CONF), mode=0o700, exist_ok=True)
+    fd = os.open(CONF + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(cals, f, ensure_ascii=False, indent=2)
+    os.replace(CONF + ".tmp", CONF)
+
+
+def clipboard_url() -> str:
+    url = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, text=True).stdout.strip()
+    if url.startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    if not url.startswith("https://"):
+        hint = ""
+        if "@" in url and " " not in url:
+            hint = "\n  カレンダー ID のようです。同じ画面の下にある「iCal 形式の非公開アドレス」（https:// で始まる）をコピーしてください"
+        sys.exit(f"NG: クリップボードの中身が https の URL ではありません（{len(url)} 文字）{hint}")
+    return url
+
+
+def main() -> None:
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if cmd in ("add", "check"):
+        url = clipboard_url()
+        text = fetch(url)
+        cal = parse_calendar(text)
+        print(f"読めました: 「{cal['name'] or '(名前なし)'}」 予定 {cal['count']} 件"
+              f"（繰り返し {cal['recurring']} 件・通知つき {cal['with_alarm']} 件）")
+        if cmd == "add":
+            cals = load()
+            if any(c["url"] == url for c in cals):
+                sys.exit("このカレンダーはもう登録してあります")
+            cals.append({"id": uuid.uuid4().hex[:12], "name": cal["name"] or f"Calendar {len(cals) + 1}", "url": url})
+            save(cals)
+            subprocess.run(["wl-copy", "--clear"], check=False)
+            subprocess.run(["systemctl", "--user", "restart", "mailbridge.service"], check=False)
+            print("登録しました（クリップボードは消しました）。mailbridge を起動し直しました")
+    elif cmd == "list":
+        for i, c in enumerate(load(), 1):
+            print(f"{i}. {c['name']}")
+    elif cmd == "remove":
+        cals = load()
+        i = int(sys.argv[2]) - 1
+        print(f"外しました: {cals.pop(i)['name']}")
+        save(cals)
+        subprocess.run(["systemctl", "--user", "restart", "mailbridge.service"], check=False)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

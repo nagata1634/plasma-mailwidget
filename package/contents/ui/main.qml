@@ -1,0 +1,309 @@
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.components as PlasmaComponents
+import org.kde.plasma.plasma5support as P5Support
+import org.kde.kirigami as Kirigami
+
+// Mail Widget: an iOS-style view of the Thunderbird inbox.
+// Data comes from the local helper (mailbridge, 127.0.0.1:47819), which the Thunderbird add-on keeps up to date.
+PlasmoidItem {
+    id: root
+
+    readonly property string base: "http://127.0.0.1:47819"
+    readonly property int size: Plasmoid.configuration.size // 0 small, 1 medium, 2 large, 3 auto (follow the box)
+    property string token: ""
+    property var messages: []
+    property int unread: 0
+    property string account: ""
+    property bool bridge: false // helper answered
+    property bool alive: false  // Thunderbird's add-on is connected
+
+    // Google key state from the helper (null with an older helper): asked only while there is no fresh data
+    property var google: null
+    readonly property bool needsSetup: !alive && (google?.mail?.state === "missing" || google?.mail?.state === "locked" || google?.mail?.setup?.state === "waiting")
+    function refreshGoogle() {
+        if (alive) return;
+        request("GET", "/google", undefined, (x) => { root.google = x.status === 200 ? JSON.parse(x.responseText) : null; });
+    }
+    function request(method, path, body, done) {
+        const x = new XMLHttpRequest();
+        x.open(method, base + path);
+        x.setRequestHeader("X-Mailbridge-Token", token);
+        if (body !== undefined) x.setRequestHeader("Content-Type", "application/json");
+        x.onreadystatechange = () => { if (x.readyState === XMLHttpRequest.DONE && done) done(x); };
+        x.send(body === undefined ? null : JSON.stringify(body));
+    }
+
+    readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
+    preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
+    Plasmoid.icon: unread > 0 ? "mail-unread-new" : "mail-message"
+    toolTipMainText: i18n("Mail")
+    toolTipSubText: !alive ? i18n("Thunderbird is not connected") : unread > 0 ? i18np("%1 unread", "%1 unread", unread) : i18n("No unread mail")
+
+    P5Support.DataSource {
+        id: exec
+        engine: "executable"
+        onNewData: (source, data) => {
+            if (source.indexOf("mailbridge/token") >= 0) root.token = (data.stdout || "").trim();
+            disconnectSource(source);
+        }
+        function run(cmd) { connectSource(cmd); }
+    }
+
+    function openApp() { // the normal Thunderbird (installed by install-bridge.sh)
+        exec.run("sh -c 'setsid -f \"$HOME/.local/bin/mailwidget-open-app\" >/dev/null 2>&1'");
+        if (!onDesktop) root.expanded = false;
+    }
+
+    function loadToken() { exec.run("sh -c 'cat \"$HOME/.config/mailbridge/token\" 2>/dev/null'"); }
+
+    function refresh() {
+        if (!token) { loadToken(); return; }
+        const x = new XMLHttpRequest();
+        x.open("GET", base + "/state");
+        x.setRequestHeader("X-Mailbridge-Token", token);
+        x.onreadystatechange = () => {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (x.status === 200) {
+                const s = JSON.parse(x.responseText);
+                root.messages = s.messages || [];
+                root.unread = s.unread || 0;
+                root.account = s.account || "";
+                root.alive = !!s.alive;
+                root.bridge = true;
+                root.refreshGoogle();
+            } else {
+                root.bridge = false;
+                root.alive = false;
+                if (x.status === 401) root.token = ""; // the key changed: read it again
+            }
+        };
+        x.send();
+    }
+
+    function command(type, id) {
+        const x = new XMLHttpRequest();
+        x.open("POST", base + "/command");
+        x.setRequestHeader("X-Mailbridge-Token", token);
+        x.setRequestHeader("Content-Type", "application/json");
+        x.send(JSON.stringify({ type: type, id: id }));
+        if (!onDesktop) root.expanded = false;
+    }
+
+    Timer {
+        interval: Math.max(2, Plasmoid.configuration.interval) * 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refresh()
+    }
+
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Open Thunderbird")
+            icon.name: "mail-folder-inbox"
+            onTriggered: root.openApp()
+        },
+        PlasmaCore.Action {
+            text: i18n("New message")
+            icon.name: "mail-message-new"
+            onTriggered: root.command("compose")
+        }
+    ]
+
+    // Panel: envelope with the unread count
+    compactRepresentation: MouseArea {
+        Layout.minimumWidth: Kirigami.Units.iconSizes.small
+        onClicked: root.expanded = !root.expanded
+        Kirigami.Icon {
+            anchors.fill: parent
+            source: Plasmoid.icon
+            opacity: root.alive ? 1 : 0.5
+        }
+        Rectangle {
+            visible: root.unread > 0
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: Math.max(Kirigami.Units.gridUnit * 0.8, badge.implicitHeight)
+            width: Math.max(height, badge.implicitWidth + Kirigami.Units.smallSpacing * 2)
+            radius: height / 2
+            color: Kirigami.Theme.negativeTextColor
+            PlasmaComponents.Label {
+                id: badge
+                anchors.centerIn: parent
+                text: root.unread > 99 ? "99+" : root.unread
+                color: "white"
+                font.pixelSize: Kirigami.Units.gridUnit * 0.6
+                font.bold: true
+            }
+        }
+    }
+
+    // Desktop (and the panel popup): the iOS-style widget
+    fullRepresentation: Item {
+        id: full
+        readonly property real gu: Kirigami.Units.gridUnit
+        /** the layout in use: the chosen size, or (Auto) the shape of the widget's box: narrow → small, wide → medium, big → large */
+        readonly property int mode: root.size !== 3 ? root.size : (width < gu * 14 ? 0 : height < gu * 13 ? 1 : 2)
+        Layout.preferredWidth: root.size === 0 ? gu * 10 : gu * 21
+        Layout.preferredHeight: root.size === 2 ? gu * 22 : gu * 10
+        /** the smallest box (a 2×1 piece on a desktop grid): one thing only */
+        readonly property bool tiny: width < gu * 18 && height < gu * 8
+        Layout.minimumWidth: gu * 6
+        Layout.minimumHeight: gu * 3
+
+        readonly property real cardHeight: gu * 2.8
+        readonly property real gap: Kirigami.Units.smallSpacing * 1.5
+        readonly property int rows: Math.max(1, Math.floor((list.height + gap) / (cardHeight + gap)))
+
+        // avatar (opens the inbox) and compose button, like the iOS widget
+        component Avatar: Rectangle {
+            width: full.gu * 2.4; height: width; radius: width / 2
+            color: Kirigami.Theme.highlightColor
+            opacity: root.alive ? 1 : 0.4 // dimmed while Thunderbird is not connected
+            PlasmaComponents.Label {
+                anchors.centerIn: parent
+                text: (root.account || "?").charAt(0).toUpperCase()
+                color: Kirigami.Theme.highlightedTextColor
+                font.pixelSize: parent.height * 0.45
+            }
+            TapHandler { onTapped: root.openApp() }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            PlasmaComponents.ToolTip { text: root.alive ? i18n("Open Thunderbird") : i18n("Thunderbird is not connected") }
+        }
+        component Compose: Rectangle {
+            width: full.gu * 2.4; height: width; radius: width / 2
+            color: Kirigami.Theme.backgroundColor
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
+            Kirigami.Theme.inherit: false
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                width: parent.width * 0.5; height: width
+                source: "document-edit"
+                color: Kirigami.Theme.negativeTextColor
+                isMask: true
+            }
+            TapHandler { onTapped: root.command("compose") }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            PlasmaComponents.ToolTip { text: i18n("New message") }
+        }
+
+        // smallest: the number of unread messages and the newest one
+        RowLayout {
+            visible: full.tiny
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.smallSpacing * 2
+            spacing: Kirigami.Units.largeSpacing
+            PlasmaComponents.Label {
+                Layout.fillHeight: true
+                Layout.maximumWidth: parent.width * 0.35
+                verticalAlignment: Text.AlignVCenter
+                text: root.unread > 99 ? "99+" : root.unread
+                color: root.unread > 0 ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                font.pixelSize: Math.max(full.gu, Math.min(full.height * 0.5, full.width * 0.2))
+                font.bold: true
+                Accessible.name: i18np("%1 unread", "%1 unread", root.unread)
+                TapHandler { enabled: !root.needsSetup; onTapped: root.command("inbox") }
+            }
+            ColumnLayout {
+                id: newest
+                readonly property var message: root.messages[0] ?? null
+                Layout.fillWidth: true
+                spacing: 0
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.bold: !!newest.message && !newest.message.read
+                    text: root.needsSetup ? i18n("Not connected yet") : newest.message ? newest.message.from : i18n("No mail in the inbox")
+                }
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    opacity: 0.8
+                    text: root.needsSetup ? i18n("Make it larger to set it up") : newest.message ? newest.message.subject : ""
+                }
+                TapHandler { enabled: !root.needsSetup && !!newest.message; onTapped: root.command("open", newest.message.id) }
+            }
+        }
+
+        GridLayout {
+            visible: !full.tiny
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.smallSpacing
+            columns: full.mode === 0 ? 1 : 2
+            columnSpacing: Kirigami.Units.largeSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            // small: one row on top (avatar, unread count, compose)
+            RowLayout {
+                visible: full.mode === 0
+                Layout.fillWidth: true
+                Avatar {}
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.unread
+                    font.pixelSize: full.gu * 1.6
+                    font.bold: true
+                    visible: root.unread > 0
+                }
+                Item { Layout.fillWidth: true; visible: root.unread === 0 }
+                Compose {}
+            }
+            // medium / large: a column on the left
+            ColumnLayout {
+                visible: full.mode !== 0
+                Layout.fillHeight: true
+                Avatar {}
+                Item { Layout.fillHeight: true }
+                Compose {}
+            }
+
+            Item {
+                id: list
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Loader {
+                    anchors.fill: parent
+                    active: root.needsSetup
+                    sourceComponent: GoogleSetup {
+                        service: "mail"
+                        status: root.google?.mail
+                        request: root.request
+                    }
+                }
+                Column {
+                    anchors.fill: parent
+                    spacing: full.gap
+                    visible: !root.needsSetup && root.messages.length > 0 // the last list stays while Thunderbird reconnects
+                    Repeater {
+                        model: root.messages.slice(0, full.rows)
+                        delegate: MailCard {
+                            required property var modelData
+                            message: modelData
+                            width: list.width
+                            height: full.cardHeight
+                            onClicked: root.command("open", message.id)
+                        }
+                    }
+                }
+                PlasmaComponents.Label {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    visible: !root.needsSetup && root.messages.length === 0
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    opacity: 0.7
+                    text: !root.bridge ? i18n("The helper is not running.\nRun contents/install-bridge.sh once.")
+                        : !root.alive ? i18n("Thunderbird is not connected.\nStart Thunderbird (systemctl --user start thunderbird-bg).")
+                        : i18n("No mail in the inbox")
+                }
+            }
+        }
+    }
+}

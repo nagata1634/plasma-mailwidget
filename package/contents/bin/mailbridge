@@ -1,0 +1,530 @@
+#!/usr/bin/env python3
+"""Thunderbird のアドオン（mailbridge）と KDE のメールのウィジェットの仲介。127.0.0.1 だけで待ち受ける。
+
+  POST /state     アドオン → 受信箱の状態（未読の数・新しい順のメール）を置く
+  GET  /state     ウィジェット → 状態を読む（alive＝受信箱の状態が STALE 秒以内に届いたか）
+  POST /command   ウィジェット → 「開く」「受信箱」「新規作成」の依頼を積む
+  GET  /commands  アドオン → 依頼を受け取る（最大 25 秒待つ）
+  POST /tasks           アドオン → 未完了の ToDo とリストを置く（Task Widget）
+  GET  /tasks           ToDo のウィジェット → 読む（alive＝ToDo が STALE 秒以内に届いたか）
+
+ToDo は Google（Tasks API）から 1 分ごとに直に読む（mailbridge_google.py。許可は mailbridge-google login）。
+許可が無い・読めないまま GOOGLE_STALE 秒たったときだけ、アドオンの POST /tasks を使う。
+メールも同じ（Gmail API・本文は読まない権限）。新着の通知はここで出し、開く・新規作成は標準のブラウザの Gmail。
+アドオンは POST /state の答えの direct が true の間、新着の通知を出さない。
+
+  GET  /calendar        カレンダーのウィジェット → 予定・通知の設定・ウィジェットへの依頼（読んだら消える）
+  GET  /calendars       登録したカレンダー（名前だけ。URL は返さない）
+  POST /calendars       ウィジェットの設定 → {"url"} を読んで確かめてから登録する
+  POST /calendars/remove  ウィジェットの設定 → {"id"} を外す
+  GET  /calendar/prefs  通知の設定（カレンダーごとに notify / show / hide）
+  POST /calendar/prefs  カレンダーのウィジェット → 通知の設定を置く（~/.config/mailbridge/calendar.json に残す）
+
+カレンダーは iCalendar（ICS）の購読。mailbridge-calendar add で登録した URL（~/.config/mailbridge/calendars.json）を
+10 分ごとに読み、先月の 1 日から 3 か月先までの予定を展開する（月のカレンダーで前後の月も見られるように）。予定に付いた通知（VALARM）の時刻になったら、「通知する」にした
+カレンダーの予定だけを KDE の通知に出す。通知の「開く」を押すと、ウィジェットがその日を開く。
+
+どの口もヘッダー X-Mailbridge-Token（~/.config/mailbridge/token）が要る。
+ブラウザのページから 127.0.0.1 を叩かれても、独自ヘッダーは事前確認で止まり、答えも返さない。
+"""
+import html
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from mailbridge_ics import LOCAL, expand, fetch, parse_calendar  # noqa: E402
+from mailbridge_google import GoogleError, Mail, Tasks  # noqa: E402
+from mailbridge_setup import Setup, check_input  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 47819
+TOKEN_FILE = os.path.expanduser("~/.config/mailbridge/token")
+PREFS_FILE = os.path.expanduser("~/.config/mailbridge/calendar.json")
+CALENDARS_FILE = os.path.expanduser("~/.config/mailbridge/calendars.json")
+STATE_FILE = os.path.expanduser("~/.cache/mailbridge/state.json")  # 起動し直しても、ウィジェットを空にしない
+TASKS_FILE = os.path.expanduser("~/.cache/mailbridge/tasks.json")
+GOOGLE_FILE = os.path.expanduser("~/.config/mailbridge/google.json")  # 一度でも読めたか（鍵は入れない）
+CAL_MONTHS_AHEAD = 3
+REFRESH = 600
+PALETTE = ["#FF2968", "#FF7537", "#9FC6E7", "#34C759", "#AF52DE", "#FFCC00", "#5AC8FA"]
+LEVELS = {"notify", "show", "hide"}
+COMMAND_TYPES = {"open", "inbox", "compose", "task-complete", "task-add", "task-sync"}
+
+
+def load_token() -> str:
+    if not os.path.exists(TOKEN_FILE):
+        os.makedirs(os.path.dirname(TOKEN_FILE), mode=0o700, exist_ok=True)
+        fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_urlsafe(32))
+    with open(TOKEN_FILE) as f:
+        return f.read().strip()
+
+
+TOKEN = load_token()
+def load_json(path: str, empty: dict) -> dict:
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return empty
+
+
+def save_json(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+state = load_json(STATE_FILE, {"unread": 0, "account": "", "messages": [], "updated": None})
+tasks = load_json(TASKS_FILE, {"lists": [], "tasks": [], "updated": None})
+commands: list[dict] = []
+calendar = {"calendars": [], "events": [], "errors": [], "updated": None}
+actions: list[dict] = []
+
+
+def load_prefs() -> dict:
+    try:
+        with open(PREFS_FILE) as f:
+            data = json.load(f)
+        return {"levels": {str(k): v for k, v in data.get("levels", {}).items() if v in LEVELS}}
+    except (OSError, ValueError):
+        return {"levels": {}}
+
+
+prefs = load_prefs()
+last_seen = 0.0
+# alive はその口のデータが届いた時刻で決める。アドオンは 60 秒ごとに送るので、2 回続けて来なければ古い扱い。
+# （以前は /commands の問い合わせでも alive になり、メールだけ止まっても気づけなかった）
+STALE = 150
+
+
+def fresh(data: dict) -> bool:
+    return data.get("updated") is not None and time.time() - data["updated"] < STALE
+cond = threading.Condition()
+
+
+def refresh_calendars() -> None:
+    """登録した ICS を読み、今日から 35 日の予定を置く（読めなかったカレンダーは前回の予定を残す）"""
+    global calendar
+    try:
+        cals = load_calendars()
+    except Exception:
+        cals = []
+    today = datetime.now(LOCAL).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    end = today.replace(day=1)
+    for _ in range(CAL_MONTHS_AHEAD + 1):
+        end = (end + timedelta(days=32)).replace(day=1)
+    old = {}
+    for e in calendar["events"]:
+        old.setdefault(e["calendarId"], []).append(e)
+    events, errors = [], []
+    for i, c in enumerate(cals):
+        try:
+            events += expand(fetch(c["url"]), c["id"], start, end)
+        except Exception as e:  # 1 つ読めなくても、ほかのカレンダーは出す
+            errors.append(c["name"])
+            events += old.get(c["id"], [])
+            print(f"calendar {c['name']}: {type(e).__name__}", flush=True)
+    events.sort(key=lambda e: e["start"])
+    with cond:
+        calendar = {
+            "calendars": [{"id": c["id"], "name": c["name"], "color": c.get("color") or PALETTE[i % len(PALETTE)]} for i, c in enumerate(cals)],
+            "events": events,
+            "errors": errors,
+            "updated": time.time(),
+        }
+
+
+wake = threading.Event()
+
+
+def calendar_loop() -> None:
+    while True:
+        refresh_calendars()
+        wake.wait(REFRESH)
+        wake.clear()
+
+
+def load_calendars() -> list:
+    try:
+        with open(CALENDARS_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def save_calendars(cals: list) -> None:
+    os.makedirs(os.path.dirname(CALENDARS_FILE), mode=0o700, exist_ok=True)
+    fd = os.open(CALENDARS_FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(cals, f, ensure_ascii=False, indent=2)
+    os.replace(CALENDARS_FILE + ".tmp", CALENDARS_FILE)
+
+
+def notify(event: dict) -> None:
+    """KDE の通知。「開く」を押したら、ウィジェットにその日を開いてもらう"""
+    if event["allDay"]:
+        when = "終日"
+    else:
+        when = datetime.fromisoformat(event["start"]).astimezone(LOCAL).strftime("%H:%M")
+    body = "  ".join(x for x in (when, event.get("location", "")) if x)
+    try:
+        out = subprocess.run(
+            ["notify-send", "--app-name=Calendar", "--icon=view-calendar", "--action=open=開く", "--wait", event["title"] or "（件名なし）", body],
+            capture_output=True, text=True, timeout=3600,
+        ).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if out == "open":
+        with cond:
+            actions.append({"type": "calendar-open", "date": event["start"][:10] if event["allDay"] else datetime.fromisoformat(event["start"]).astimezone(LOCAL).strftime("%Y-%m-%d")})
+            del actions[:-10]
+
+
+def alarm_loop() -> None:
+    """予定に付いた通知の時刻が来たら、「通知する」にしたカレンダーの予定だけ知らせる（起動前の分は出さない）"""
+    last = time.time()
+    done: set[str] = set()
+    while True:
+        time.sleep(20)
+        now = time.time()
+        with cond:
+            levels = prefs["levels"]
+            due = []
+            for e in calendar["events"]:
+                if levels.get(e["calendarId"], "show") != "notify":
+                    continue
+                for a in e.get("alarms", []):
+                    t = datetime.fromisoformat(a).timestamp()
+                    key = f"{e['id']}@{a}"
+                    if last < t <= now and key not in done:
+                        done.add(key)
+                        due.append(e)
+        for e in due:
+            threading.Thread(target=notify, args=(e,), daemon=True).start()
+        last = now
+
+
+google = Tasks()
+google_ok = 0.0  # 最後に Google から読めた時刻
+google_lists: set[str] = set()
+google_commands: list[dict] = []
+google_wake = threading.Event()
+GOOGLE_EVERY = 60
+GOOGLE_RETRY = 300  # 読めないとき。保管庫が閉じていても、毎分は聞かない
+GOOGLE_STALE = 600
+mail = Mail()
+mail_ok = 0.0
+mail_wake = threading.Event()
+google_state = {"tasks": "starting", "mail": "starting"}  # ok / missing（鍵が無い）/ locked（保管庫を開けない）/ error
+was_ready = {k: bool(v) for k, v in load_json(GOOGLE_FILE, {}).items() if k in google_state}
+
+
+def google_worked(name: str) -> None:
+    google_state[name] = "ok"
+    if not was_ready.get(name):
+        was_ready[name] = True
+        save_json(GOOGLE_FILE, was_ready)
+
+
+def google_failed(name: str, text: str) -> None:
+    """保管庫に無いと言われても、前に読めていたなら「開けない」とみなす（鍵の入力欄を勝手に出さない）"""
+    if text.endswith("in the secret store"):
+        google_state[name] = "locked" if was_ready.get(name) else "missing"
+    elif text == "secret store unavailable":
+        google_state[name] = "locked"
+    else:
+        google_state[name] = "error"
+
+
+def setup_done(name: str) -> None:
+    api, event = (google, google_wake) if name == "tasks" else (mail, mail_wake)
+    api.client, api.access, api.until = None, "", 0.0
+    if name == "mail":
+        mail.cache, mail.account = {}, ""
+    event.set()
+
+
+setups = {n: Setup("google-" + n, lambda n=n: setup_done(n)) for n in google_state}
+GMAIL = "https://mail.google.com/mail/u/0/"
+BROWSER = os.path.expanduser("~/.local/bin/browser-open")
+
+
+def google_active() -> bool:
+    return time.time() - google_ok < GOOGLE_STALE
+
+
+def mail_active() -> bool:
+    return time.time() - mail_ok < GOOGLE_STALE
+
+
+def open_gmail(fragment: str) -> None:
+    cmd = BROWSER if os.access(BROWSER, os.X_OK) else "xdg-open"
+    # この部品を起こし直しても、開いたブラウザを巻き込まない
+    subprocess.Popen(["systemd-run", "--user", "--collect", "--quiet", cmd, GMAIL + fragment], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def notify_mail(m: dict) -> None:
+    try:
+        out = subprocess.run(
+            ["notify-send", "--app-name=Mail", "--icon=mail-unread-new", "--action=open=開く", "--wait", "--", m["from"] or "?", html.escape(m["subject"] or "（件名なし）")],
+            capture_output=True, text=True, timeout=3600,
+        ).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if out == "open":
+        open_gmail("#all/" + m["id"])
+
+
+def mail_loop() -> None:
+    global state, mail_ok
+    error, known, newest = "", None, ""
+    while True:
+        wait = GOOGLE_EVERY
+        try:
+            d = mail.collect()
+            fresh_mail = [] if known is None else [m for m in d["messages"] if m["id"] not in known and not m["read"] and m["date"] > newest]
+            known = {m["id"] for m in d["messages"]}
+            newest = max([newest, *(m["date"] for m in d["messages"])])
+            with cond:
+                state = {**d, "updated": time.time()}
+                mail_ok = time.time()
+                save_json(STATE_FILE, state)
+            for m in fresh_mail[:5]:
+                threading.Thread(target=notify_mail, args=(m,), daemon=True).start()
+            google_worked("mail")
+            if error:
+                print("gmail: ok", flush=True)
+            error = ""
+        except Exception as e:
+            text = str(e) if isinstance(e, GoogleError) else type(e).__name__
+            if text != error:
+                print(f"gmail: {text}", flush=True)
+            google_failed("mail", text)
+            error, wait = text, GOOGLE_RETRY if not mail_active() else GOOGLE_EVERY
+        mail_wake.wait(wait)
+        mail_wake.clear()
+
+
+def google_loop() -> None:
+    global tasks, google_ok, google_lists
+    error = ""
+    while True:
+        wait = GOOGLE_EVERY
+        try:
+            while True:
+                with cond:
+                    cmd = google_commands.pop(0) if google_commands else None
+                if not cmd:
+                    break
+                try:
+                    if cmd["type"] == "task-complete":
+                        google.complete(cmd["listId"], str(cmd["id"]))
+                    elif cmd["type"] == "task-add":
+                        google.add(cmd["listId"], cmd["title"], cmd["due"])
+                except GoogleError as e:
+                    print(f"google {cmd['type']}: {e}", flush=True)
+            d = google.collect()
+            with cond:
+                colors = {l.get("name"): l.get("color") for l in tasks["lists"]}
+                for i, l in enumerate(d["lists"]):
+                    l["color"] = colors.get(l["name"]) or PALETTE[i % len(PALETTE)]
+                tasks = {**d, "updated": time.time()}
+                google_ok, google_lists = time.time(), {l["id"] for l in d["lists"]}
+                save_json(TASKS_FILE, tasks)
+            google_worked("tasks")
+            if error:
+                print("google: ok", flush=True)
+            error = ""
+        except Exception as e:  # 読めなくても、ほかの口は止めない
+            text = str(e) if isinstance(e, GoogleError) else type(e).__name__
+            if text != error:
+                print(f"google: {text}", flush=True)
+            google_failed("tasks", text)
+            error, wait = text, GOOGLE_RETRY if not google_active() else GOOGLE_EVERY
+        google_wake.wait(wait)
+        google_wake.clear()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):  # 1 件ごとの記録は残さない（件名を journal に出さない）
+        pass
+
+    def reply(self, code: int, body=None):
+        data = json.dumps(body if body is not None else {}, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authorized(self) -> bool:
+        return secrets.compare_digest(self.headers.get("X-Mailbridge-Token", ""), TOKEN)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2_000_000:
+            raise ValueError("too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_OPTIONS(self):
+        self.reply(403)
+
+    def do_GET(self):
+        global last_seen
+        if not self.authorized():
+            return self.reply(401)
+        if self.path == "/state":
+            with cond:
+                return self.reply(200, {**state, "alive": fresh(state)})
+        if self.path == "/tasks":
+            with cond:
+                return self.reply(200, {**tasks, "alive": fresh(tasks)})
+        if self.path == "/google":
+            return self.reply(200, {n: {"state": google_state[n], "setup": setups[n].status()} for n in google_state})
+        if self.path == "/calendar":
+            with cond:
+                out = {**calendar, "prefs": prefs, "actions": actions[:], "alive": calendar["updated"] is not None}
+                actions.clear()
+            return self.reply(200, out)
+        if self.path == "/calendar/prefs":
+            with cond:
+                return self.reply(200, prefs)
+        if self.path == "/calendars":
+            return self.reply(200, [{"id": c["id"], "name": c["name"]} for c in load_calendars()])
+        if self.path == "/commands":
+            with cond:
+                last_seen = time.time()
+                if not commands:
+                    cond.wait(timeout=25)
+                out = commands[:]
+                commands.clear()
+                last_seen = time.time()
+            return self.reply(200, out)
+        self.reply(404)
+
+    def do_POST(self):
+        global state, last_seen, prefs, tasks
+        if not self.authorized():
+            return self.reply(401)
+        try:
+            data = self.body()
+        except ValueError:
+            return self.reply(400)
+        if self.path == "/state":
+            with cond:
+                if mail_active():
+                    last_seen = time.time()
+                    return self.reply(200, {"direct": True})
+                state = {
+                    "unread": int(data.get("unread", 0)),
+                    "account": str(data.get("account", ""))[:200],
+                    "messages": list(data.get("messages", []))[:50],
+                    "updated": time.time(),
+                }
+                last_seen = time.time()
+                save_json(STATE_FILE, state)
+            return self.reply(200)
+        if self.path == "/calendar/prefs":
+            levels = {str(k): v for k, v in dict(data.get("levels", {})).items() if v in LEVELS}
+            with cond:
+                prefs = {"levels": levels}
+                tmp = PREFS_FILE + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(prefs, f, ensure_ascii=False)
+                os.replace(tmp, PREFS_FILE)
+            return self.reply(200)
+        if self.path == "/tasks":
+            with cond:
+                if google_active():  # 直結が動いている間は、アドオンの分は使わない
+                    last_seen = time.time()
+                    return self.reply(200)
+                tasks = {
+                    "lists": list(data.get("lists", []))[:50],
+                    "tasks": list(data.get("tasks", []))[:1000],
+                    "updated": time.time(),
+                }
+                last_seen = time.time()
+                save_json(TASKS_FILE, tasks)
+            return self.reply(200)
+        if self.path == "/calendars":
+            url = str(data.get("url", "")).strip()
+            if url.startswith("webcal://"):
+                url = "https://" + url[len("webcal://"):]
+            if not url.startswith("https://"):
+                return self.reply(400, {"error": "not_url"})
+            cals = load_calendars()
+            if any(c["url"] == url for c in cals):
+                return self.reply(409, {"error": "exists"})
+            try:
+                info = parse_calendar(fetch(url))
+            except Exception:
+                return self.reply(502, {"error": "fetch"})
+            cal = {"id": secrets.token_hex(6), "name": info["name"] or f"Calendar {len(cals) + 1}", "url": url}
+            save_calendars(cals + [cal])
+            wake.set()
+            return self.reply(200, {"id": cal["id"], "name": cal["name"], "count": info["count"]})
+        if self.path == "/calendars/remove":
+            cals = load_calendars()
+            save_calendars([c for c in cals if c["id"] != data.get("id")])
+            wake.set()
+            return self.reply(200)
+        if self.path in ("/google/setup", "/google/cancel", "/google/retry"):
+            s = setups.get(str(data.get("service")))
+            if not s:
+                return self.reply(400)
+            if self.path == "/google/cancel":
+                s.cancel()
+                return self.reply(200)
+            if self.path == "/google/retry":
+                setup_done(data["service"])
+                return self.reply(200)
+            client_id, client_secret = str(data.get("client_id", "")).strip(), str(data.get("client_secret", "")).strip()
+            bad = check_input(client_id, client_secret)
+            if bad:
+                return self.reply(400, {"error": bad})
+            return self.reply(200, {"url": s.start(client_id, client_secret)})
+        if self.path == "/command":
+            if data.get("type") not in COMMAND_TYPES:
+                return self.reply(400)
+            # Gmail の id（16 進の文字列）か、直結が動いている間の受信箱・新規作成は、ブラウザの Gmail で開く
+            if data["type"] == "open" and re.fullmatch(r"[0-9a-f]{8,32}", str(data.get("id"))) and isinstance(data.get("id"), str):
+                open_gmail("#all/" + data["id"])
+                return self.reply(200)
+            if data["type"] in ("inbox", "compose") and mail_active():
+                open_gmail("#inbox" if data["type"] == "inbox" else "#inbox?compose=new")
+                return self.reply(200)
+            with cond:
+                cmd = {"type": data["type"], "id": data.get("id")}
+                if data["type"].startswith("task-"):
+                    cmd.update({k: str(data.get(k, ""))[:500] for k in ("listId", "title", "due")})
+                if cmd["type"] == "task-sync":
+                    google_wake.set()
+                if cmd.get("listId") in google_lists:
+                    google_commands.append(cmd)
+                    google_wake.set()
+                elif cmd["type"] != "task-sync" or not google_active():
+                    commands.append(cmd)
+                    del commands[:-20]
+                    cond.notify_all()
+            return self.reply(200)
+        self.reply(404)
+
+
+if __name__ == "__main__":
+    threading.Thread(target=calendar_loop, daemon=True).start()
+    threading.Thread(target=alarm_loop, daemon=True).start()
+    threading.Thread(target=google_loop, daemon=True).start()
+    threading.Thread(target=mail_loop, daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
