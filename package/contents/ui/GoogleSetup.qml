@@ -8,13 +8,14 @@ import org.kde.kirigami as Kirigami
 // The values go to the helper in the body of a local request only, and are kept (in the wallet) only after Google accepted them.
 QQC2.ScrollView {
     id: setup
-    required property string service // "tasks" or "mail"
+    required property string service // "tasks", "mail" or "calendar"
     required property var status     // { state, setup: { state, error } } from the helper
     required property var request    // (method, path, body, done)
     readonly property var step: status?.setup ?? ({ state: "idle", error: "" })
     readonly property bool waiting: step.state === "waiting"
     property string problem: ""
-    readonly property string api: service === "mail" ? "gmail.googleapis.com" : "tasks.googleapis.com"
+    readonly property string api: ({ mail: "gmail.googleapis.com", tasks: "tasks.googleapis.com", calendar: "calendar-json.googleapis.com" })[service]
+    property string extra: "" // one more line at the end
     contentWidth: availableWidth
 
     function errorText(e) {
@@ -53,7 +54,7 @@ QQC2.ScrollView {
             font.bold: true
             wrapMode: Text.WordWrap
             text: setup.status?.state === "locked" ? i18n("The wallet is closed")
-                : setup.service === "mail" ? i18n("Connect to Gmail") : i18n("Connect to Google Tasks")
+                : setup.service === "mail" ? i18n("Connect to Gmail") : setup.service === "tasks" ? i18n("Connect to Google Tasks") : i18n("Connect to Google Calendar")
         }
 
         // the key is there but cannot be read: do not ask for it again
@@ -129,7 +130,8 @@ QQC2.ScrollView {
                 opacity: 0.7
                 font: Kirigami.Theme.smallFont
                 text: i18n("The codes are kept in the wallet, and only after Google accepted them.")
-                    + (setup.service === "mail" ? " " + i18n("Only sender, subject and date are read, never the text.") : "")
+                    + (setup.service === "mail" ? " " + i18n("Only sender, subject and date are read, never the text.") : setup.service === "calendar" ? " " + i18n("The events are only read, never changed.") : "")
+                    + (setup.extra ? "\n" + setup.extra : "")
             }
         }
 

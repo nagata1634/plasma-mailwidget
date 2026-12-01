@@ -46,14 +46,14 @@ except ImportError:  # python3-dateutil が無い: 予定だけ出ない。メ�
     HAS_CALENDAR = False
     LOCAL = datetime.now().astimezone().tzinfo
     expand = fetch = parse_calendar = None
-from mailbridge_google import GoogleError, Mail, Tasks  # noqa: E402
+import mailbridge_store as store  # noqa: E402
+from mailbridge_google import Calendar, GoogleError, Mail, Tasks  # noqa: E402
 from mailbridge_setup import Setup, check_input  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 47819
 TOKEN_FILE = os.path.expanduser("~/.config/mailbridge/token")
 PREFS_FILE = os.path.expanduser("~/.config/mailbridge/calendar.json")
-CALENDARS_FILE = os.path.expanduser("~/.config/mailbridge/calendars.json")
 STATE_FILE = os.path.expanduser("~/.cache/mailbridge/state.json")  # 起動し直しても、ウィジェットを空にしない
 TASKS_FILE = os.path.expanduser("~/.cache/mailbridge/tasks.json")
 GOOGLE_FILE = os.path.expanduser("~/.config/mailbridge/google.json")  # 一度でも読めたか（鍵は入れない）
@@ -120,12 +120,8 @@ cond = threading.Condition()
 
 
 def refresh_calendars() -> None:
-    """登録した ICS を読み、今日から 35 日の予定を置く（読めなかったカレンダーは前回の予定を残す）"""
-    global calendar
-    try:
-        cals = load_calendars()
-    except Exception:
-        cals = []
+    """予定を置く。Google に直接つないであればそこから、無ければ登録した ICS から（読めなかったカレンダーは前回の予定を残す）"""
+    global calendar, gcal_ok, gcal_error
     today = datetime.now(LOCAL).replace(hour=0, minute=0, second=0, microsecond=0)
     start = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
     end = today.replace(day=1)
@@ -134,14 +130,33 @@ def refresh_calendars() -> None:
     old = {}
     for e in calendar["events"]:
         old.setdefault(e["calendarId"], []).append(e)
-    events, errors = [], []
-    for i, c in enumerate(cals):
-        try:
-            events += expand(fetch(c["url"]), c["id"], start, end)
-        except Exception as e:  # 1 つ読めなくても、ほかのカレンダーは出す
-            errors.append(c["name"])
-            events += old.get(c["id"], [])
-            print(f"calendar {c['name']}: {type(e).__name__}", flush=True)
+    cals, events, errors = [], [], []
+    try:
+        d = gcal.collect(start, end, {c["name"]: c["id"] for c in store.names()})
+        google_worked("calendar")
+        gcal_ok, gcal_error = time.time(), ""
+        cals, events = d["calendars"], d["events"]
+        for x in d["errors"]:
+            errors.append(x["name"])
+            events += old.get(x["id"], [])
+    except Exception as e:
+        text = str(e) if isinstance(e, GoogleError) else type(e).__name__
+        if text != gcal_error:
+            print(f"google calendar: {text}", flush=True)
+        gcal_error = text
+        google_failed("calendar", text)
+        if time.time() - gcal_ok < GCAL_STALE:  # しばらくは前の予定のまま
+            return
+        for c in (store.load() if HAS_CALENDAR else []):
+            cals.append(c)
+            try:
+                if not c["url"]:
+                    raise store.Closed
+                events += expand(fetch(c["url"]), c["id"], start, end)
+            except Exception as x:  # 1 つ読めなくても、ほかのカレンダーは出す
+                errors.append(c["name"])
+                events += old.get(c["id"], [])
+                print(f"calendar {c['name']}: {type(x).__name__}", flush=True)
     events.sort(key=lambda e: e["start"])
     with cond:
         calendar = {
@@ -156,26 +171,12 @@ wake = threading.Event()
 
 
 def calendar_loop() -> None:
+    if store.migrate():
+        print("calendar: addresses moved to the secret store", flush=True)
     while True:
         refresh_calendars()
         wake.wait(REFRESH)
         wake.clear()
-
-
-def load_calendars() -> list:
-    try:
-        with open(CALENDARS_FILE) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return []
-
-
-def save_calendars(cals: list) -> None:
-    os.makedirs(os.path.dirname(CALENDARS_FILE), mode=0o700, exist_ok=True)
-    fd = os.open(CALENDARS_FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(cals, f, ensure_ascii=False, indent=2)
-    os.replace(CALENDARS_FILE + ".tmp", CALENDARS_FILE)
 
 
 def notify(event: dict) -> None:
@@ -233,7 +234,10 @@ GOOGLE_STALE = 600
 mail = Mail()
 mail_ok = 0.0
 mail_wake = threading.Event()
-google_state = {"tasks": "starting", "mail": "starting"}  # ok / missing（鍵が無い）/ locked（保管庫を開けない）/ error
+gcal = Calendar()
+gcal_ok, gcal_error = 0.0, ""
+GCAL_STALE = 3600
+google_state = {"tasks": "starting", "mail": "starting", "calendar": "starting"}  # ok / missing（鍵が無い）/ locked（保管庫を開けない）/ error
 was_ready = {k: bool(v) for k, v in load_json(GOOGLE_FILE, {}).items() if k in google_state}
 
 
@@ -255,7 +259,7 @@ def google_failed(name: str, text: str) -> None:
 
 
 def setup_done(name: str) -> None:
-    api, event = (google, google_wake) if name == "tasks" else (mail, mail_wake)
+    api, event = {"tasks": (google, google_wake), "mail": (mail, mail_wake), "calendar": (gcal, wake)}[name]
     api.client, api.access, api.until = None, "", 0.0
     if name == "mail":
         mail.cache, mail.account = {}, ""
@@ -408,7 +412,7 @@ class Handler(BaseHTTPRequestHandler):
             with cond:
                 return self.reply(200, prefs)
         if self.path == "/calendars":
-            return self.reply(200, [{"id": c["id"], "name": c["name"]} for c in load_calendars()])
+            return self.reply(200, [{"id": c["id"], "name": c["name"], "google": google_state["calendar"] == "ok"} for c in (calendar["calendars"] if google_state["calendar"] == "ok" else store.names())])
         if self.path == "/commands":
             with cond:
                 last_seen = time.time()
@@ -470,7 +474,9 @@ class Handler(BaseHTTPRequestHandler):
                 url = "https://" + url[len("webcal://"):]
             if not url.startswith("https://"):
                 return self.reply(400, {"error": "not_url"})
-            cals = load_calendars()
+            if not HAS_CALENDAR:
+                return self.reply(501, {"error": "dateutil"})
+            cals = store.load()
             if any(c["url"] == url for c in cals):
                 return self.reply(409, {"error": "exists"})
             try:
@@ -478,12 +484,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.reply(502, {"error": "fetch"})
             cal = {"id": secrets.token_hex(6), "name": info["name"] or f"Calendar {len(cals) + 1}", "url": url}
-            save_calendars(cals + [cal])
+            try:
+                store.save(cals + [cal])
+            except store.Closed:
+                return self.reply(503, {"error": "store"})
             wake.set()
             return self.reply(200, {"id": cal["id"], "name": cal["name"], "count": info["count"]})
         if self.path == "/calendars/remove":
-            cals = load_calendars()
-            save_calendars([c for c in cals if c["id"] != data.get("id")])
+            try:
+                store.save([c for c in store.load() if c["id"] != data.get("id")])
+            except store.Closed:
+                return self.reply(503, {"error": "store"})
             wake.set()
             return self.reply(200)
         if self.path in ("/google/setup", "/google/cancel", "/google/retry"):
@@ -529,9 +540,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if HAS_CALENDAR:
-        threading.Thread(target=calendar_loop, daemon=True).start()
-        threading.Thread(target=alarm_loop, daemon=True).start()
+    threading.Thread(target=calendar_loop, daemon=True).start()
+    threading.Thread(target=alarm_loop, daemon=True).start()
     threading.Thread(target=google_loop, daemon=True).start()
     threading.Thread(target=mail_loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

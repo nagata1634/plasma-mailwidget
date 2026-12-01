@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Google への許可（デスクトップアプリ・個人用）。鍵と許可は Secret Service（KDE では KWallet）にだけ置く。
-  mailbridge-google login tasks|mail   許可の URL を出し、許可を受け取って保存する
-  mailbridge-google check tasks|mail   読めるか確かめる（件数だけ出す）
+  mailbridge-google login tasks|mail|calendar   許可の URL を出し、許可を受け取って保存する
+  mailbridge-google check tasks|mail|calendar   読めるか確かめる（件数だけ出す）
 """
 import base64
 import hashlib
@@ -10,10 +10,11 @@ import secrets
 import sys
 import time
 import urllib.parse
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from mailbridge_google import SCOPES, GoogleError, Mail, Tasks, client, save, token_request  # noqa: E402
+from mailbridge_google import SCOPES, Calendar, GoogleError, Mail, Tasks, client, save, token_request  # noqa: E402
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 
@@ -60,6 +61,10 @@ def check(service):
     if service == "google-mail":
         d = Mail().collect()
         print("受信箱", len(d["messages"]), "件・未読", d["unread"])
+    elif service == "google-calendar":
+        now = datetime.now().astimezone()
+        d = Calendar().collect(now, now + timedelta(days=30), {})
+        print("カレンダー", len(d["calendars"]), "個・30 日の予定", len(d["events"]), "件")
     else:
         d = Tasks().collect()
         print("リスト", len(d["lists"]), "件・未完了", len(d["tasks"]), "件")

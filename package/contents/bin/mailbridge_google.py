@@ -3,11 +3,13 @@ import email.utils
 import json
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
 
-SCOPES = {"google-tasks": "https://www.googleapis.com/auth/tasks", "google-mail": "https://www.googleapis.com/auth/gmail.metadata"}  # メールは本文を読まない
+SCOPES = {"google-tasks": "https://www.googleapis.com/auth/tasks", "google-mail": "https://www.googleapis.com/auth/gmail.metadata",
+          "google-calendar": "https://www.googleapis.com/auth/calendar.readonly"}  # メールは本文を読まない
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
@@ -140,3 +142,55 @@ class Mail(Api):
         out = [{**m, "date": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(m["date"] / 1000)), "read": i not in unread_ids}
                for i, m in self.cache.items()]
         return {"unread": unread, "account": self.account, "messages": sorted(out, key=lambda m: m["date"], reverse=True)}
+
+
+class Calendar(Api):
+    """読み取りだけ。形は mailbridge_ics.expand と同じ"""
+    service, api = "google-calendar", "https://www.googleapis.com/calendar/v3"
+
+    def pages(self, path: str, **q):
+        while True:
+            d = self.call("GET", f"{path}?{urllib.parse.urlencode(q)}")
+            yield d
+            if not d.get("nextPageToken"):
+                return
+            q["pageToken"] = d["nextPageToken"]
+
+    def collect(self, start: datetime, end: datetime, ids: dict) -> dict:
+        """ids: 名前 → 使う番号（前の ICS の設定を引き継ぐため）。読めなかったカレンダーは errors に入れる"""
+        cals, events, errors = [], [], []
+        for page in self.pages("/users/me/calendarList", maxResults=250):
+            for c in page.get("items", []):
+                if c.get("hidden") or not c.get("selected", False):
+                    continue
+                name = c.get("summaryOverride") or c.get("summary", "")
+                cal = {"id": ids.get(name) or c["id"], "name": name, "color": c.get("backgroundColor", "")}
+                cals.append(cal)
+                default = [r["minutes"] for r in c.get("defaultReminders", []) if r.get("method") == "popup"]
+                try:
+                    for p in self.pages(f"/calendars/{urllib.parse.quote(c['id'], safe='')}/events", singleEvents="true", orderBy="startTime", maxResults=2500,
+                                        timeMin=start.astimezone(timezone.utc).isoformat(), timeMax=end.astimezone(timezone.utc).isoformat()):
+                        events += [e for e in (self.event(x, cal["id"], default) for x in p.get("items", [])) if e]
+                except GoogleError:
+                    errors.append({"id": cal["id"], "name": name})
+        return {"calendars": cals, "events": events, "errors": errors}
+
+    @staticmethod
+    def event(x: dict, calendar_id: str, default: list):
+        if x.get("status") == "cancelled" or any(a.get("self") and a.get("responseStatus") == "declined" for a in x.get("attendees", [])):
+            return None
+        s, e = x.get("start", {}), x.get("end", {})
+        all_day = "date" in s
+        try:
+            if all_day:
+                st, en = s["date"], e["date"]
+                base = datetime.fromisoformat(st).astimezone()
+            else:
+                base = datetime.fromisoformat(s["dateTime"])
+                st, en = base.astimezone(timezone.utc).isoformat(), datetime.fromisoformat(e["dateTime"]).astimezone(timezone.utc).isoformat()
+        except (KeyError, ValueError):
+            return None
+        r = x.get("reminders", {})
+        minutes = default if r.get("useDefault") else [o["minutes"] for o in r.get("overrides", []) if o.get("method") == "popup"]
+        return {"id": f"{calendar_id}/{x['id']}", "calendarId": calendar_id, "title": x.get("summary", ""), "location": x.get("location", ""), "start": st, "end": en, "allDay": all_day,
+                "alarms": sorted((base - timedelta(minutes=m)).astimezone(timezone.utc).isoformat() for m in minutes)}

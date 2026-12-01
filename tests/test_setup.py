@@ -37,7 +37,7 @@ def until(f, sec=8):
 CID, SEC = "123456789012-" + "a" * 32 + ".apps.googleusercontent.com", "TESTONLY-" + "z" * 24
 def wallet(): return json.load(open(T + "/wallet")) if os.path.exists(T + "/wallet") else {}
 threading.Thread(target=m.google_loop, daemon=True).start(); threading.Thread(target=m.mail_loop, daemon=True).start()
-assert until(lambda: m.google_state == {"tasks": "missing", "mail": "missing"}), m.google_state     # 鍵が無い → 入力欄を出す
+assert until(lambda: {k: m.google_state[k] for k in ("tasks", "mail")} == {"tasks": "missing", "mail": "missing"}), m.google_state     # 鍵が無い → 入力欄を出す
 assert call("/google", token="x")[0] == 401 and call("/google/setup", {"service": "tasks"}, token="x")[0] == 401
 for body, err in (({"service": "tasks", "client_id": "x", "client_secret": SEC}, "bad_id"), ({"service": "tasks", "client_id": CID, "client_secret": "短い"}, "bad_secret")):
     assert call("/google/setup", body) == (400, {"error": err})

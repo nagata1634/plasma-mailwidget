@@ -6,8 +6,8 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
-// Calendar Widget: upcoming events from Thunderbird's calendars, iOS style.
-// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819), which reads the calendars' iCalendar (ICS) feeds.
+// Calendar Widget: upcoming events, iOS style.
+// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819): Google Calendar directly, or iCalendar (ICS) feeds.
 PlasmoidItem {
     id: root
 
@@ -18,6 +18,14 @@ PlasmoidItem {
     property bool alive: false
     property var now: new Date()
     property var detail: null // the event shown in the detail card
+    // Google key state from the helper: asked only when there is nothing to show, or when it was chosen in the settings
+    property var google: null
+    readonly property bool wantsGoogle: Plasmoid.configuration.useGoogle || calendars.length === 0
+    readonly property bool needsSetup: wantsGoogle && (google?.calendar?.state === "missing" || google?.calendar?.state === "locked" || google?.calendar?.setup?.state === "waiting")
+    function refreshGoogle() {
+        if (!wantsGoogle || google?.calendar?.state === "ok") return;
+        request("GET", "/google", undefined, (x) => { root.google = x.status === 200 ? JSON.parse(x.responseText) : null; });
+    }
 
     readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
     preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
@@ -107,6 +115,7 @@ PlasmoidItem {
             root.calendars = s.calendars || [];
             root.events = s.events || [];
             root.alive = !!s.alive;
+            root.refreshGoogle();
             for (const a of s.actions || []) if (a.type === "calendar-open") root.openDay(a.date ? localDate(a.date) : now);
         });
     }
@@ -129,7 +138,7 @@ PlasmoidItem {
     function newEvent() { openUrl(Plasmoid.configuration.newUrl); }
 
     Timer {
-        interval: 15000
+        interval: root.needsSetup ? 4000 : 15000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -175,11 +184,13 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: full
         readonly property real gu: Kirigami.Units.gridUnit
-        readonly property int mode: width >= gu * 24 ? 2 : (width >= gu * 13 && height >= gu * 12 ? 1 : 0)
+        /** the smallest box (a 2×1 piece on a desktop grid): the next event only */
+        readonly property bool tiny: !root.needsSetup && width < gu * 18 && height < gu * 8
+        readonly property int mode: root.needsSetup || tiny ? -1 : width >= gu * 24 ? 2 : (width >= gu * 13 && height >= gu * 12 ? 1 : 0)
         Layout.preferredWidth: gu * 26
         Layout.preferredHeight: gu * 14
-        Layout.minimumWidth: gu * 8
-        Layout.minimumHeight: gu * 6
+        Layout.minimumWidth: gu * 6
+        Layout.minimumHeight: gu * 3
 
         readonly property real rowHeight: gu * 2.3
         readonly property real headerHeight: gu * 1.3
@@ -288,6 +299,65 @@ PlasmoidItem {
             display: PlasmaComponents.AbstractButton.IconOnly
             text: i18n("New event")
             onClicked: root.newEvent()
+        }
+
+        Loader {
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.smallSpacing
+            active: root.needsSetup
+            visible: !smallSetup.visible
+            sourceComponent: GoogleSetup {
+                service: "calendar"
+                status: root.google?.calendar
+                request: root.request
+                extra: i18n("A calendar's secret iCal address can be added in the widget's settings instead.")
+            }
+        }
+        PlasmaComponents.Label {
+            id: smallSetup
+            visible: root.needsSetup && full.width < full.gu * 18 && full.height < full.gu * 8
+            anchors.centerIn: parent
+            width: parent.width - full.gu
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            text: i18n("Make it larger to set it up")
+        }
+        // smallest: the next event and when it starts
+        RowLayout {
+            id: nextEvent
+            readonly property var event: root.upcoming()[0] ?? null
+            visible: full.tiny
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.smallSpacing * 2
+            spacing: Kirigami.Units.largeSpacing
+            Rectangle {
+                visible: !!nextEvent.event
+                Layout.fillHeight: true
+                Layout.preferredWidth: 4
+                radius: 2
+                color: nextEvent.event ? root.colorOf(nextEvent.event.calendarId) : "transparent"
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    opacity: 0.85
+                    visible: !!nextEvent.event
+                    text: nextEvent.event ? root.dayLabel(nextEvent.event) + " " + root.timeOf(nextEvent.event) : ""
+                }
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    text: nextEvent.event ? nextEvent.event.title : root.status() || i18n("No upcoming events")
+                }
+            }
+            TapHandler { enabled: !!nextEvent.event; onTapped: root.openDay(root.startOf(nextEvent.event)) }
         }
 
         // small: today's events

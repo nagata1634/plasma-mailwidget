@@ -6,6 +6,8 @@
   <group name="General">
     <!-- per calendar: notify / show / hide, as JSON {"calendarId": "level"} (unknown calendars: show) -->
     <entry name="levels" type="String"><default>{}</default></entry>
+    <!-- read Google Calendar directly (the key is kept in the Secret Service) -->
+    <entry name="useGoogle" type="Bool"><default>false</default></entry>
     <!-- the day view to open; {y} {m} {d} are replaced -->
     <entry name="dayUrl" type="String"><default>https://calendar.google.com/calendar/r/day/{y}/{m}/{d}</default></entry>
     <entry name="newUrl" type="String"><default>https://calendar.google.com/calendar/r/eventedit</default></entry>

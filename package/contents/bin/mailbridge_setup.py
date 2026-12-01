@@ -16,7 +16,8 @@ import mailbridge_google as g
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 PROBE = {"google-tasks": "https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=1",
-         "google-mail": "https://gmail.googleapis.com/gmail/v1/users/me/profile"}
+         "google-mail": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+         "google-calendar": "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1"}
 ID = re.compile(r"\d{6,20}-[a-z0-9]{16,64}\.apps\.googleusercontent\.com")
 SECRET = re.compile(r"[A-Za-z0-9_\-]{16,120}")
 WAIT = 600

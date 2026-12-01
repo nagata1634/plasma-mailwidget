@@ -162,3 +162,9 @@ msgstr "メールを開く"
 
 msgid "The mail cannot be read right now. It is tried again by itself."
 msgstr "いまメールを読めません。自動でもう一度試します。"
+
+msgid "Connect to Google Calendar"
+msgstr "Google カレンダーにつなぐ"
+
+msgid "The events are only read, never changed."
+msgstr "予定は読むだけで、変えません。"

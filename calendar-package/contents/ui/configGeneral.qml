@@ -8,6 +8,7 @@ import org.kde.plasma.plasma5support as P5Support
 KCM.SimpleKCM {
     id: page
     property string cfg_levels: "{}"
+    property alias cfg_useGoogle: useGoogle.checked
     property alias cfg_dayUrl: dayUrl.text
     property alias cfg_newUrl: newUrl.text
 
@@ -27,8 +28,7 @@ KCM.SimpleKCM {
         cfg_levels = JSON.stringify(l);
     }
 
-    // The calendars (their secret addresses) are kept by the helper in ~/.config/mailbridge/calendars.json,
-    // never in the widget's settings.
+    // The calendars' secret addresses are kept by the helper in the Secret Service (KWallet), never in the widget's settings.
     function request(method, path, body, done) {
         const x = new XMLHttpRequest();
         x.open(method, "http://127.0.0.1:47819" + path);
@@ -60,13 +60,20 @@ KCM.SimpleKCM {
                 page.message = i18n("This calendar is already added.");
             } else if (x.status === 400) {
                 page.message = i18n("That is not an https:// address. Copy the “Secret address in iCal format”.");
+            } else if (x.status === 503) {
+                page.message = i18n("Could not save to the wallet. Open the wallet and try again.");
+            } else if (x.status === 501) {
+                page.message = i18n("python3-dateutil is needed for iCal addresses.");
             } else {
                 page.message = i18n("Could not read that address. Check it and try again.");
             }
         });
     }
     function remove(id) {
-        request("POST", "/calendars/remove", { id: id }, () => page.load());
+        request("POST", "/calendars/remove", { id: id }, (x) => {
+            if (x.status === 503) page.message = i18n("Could not save to the wallet. Open the wallet and try again.");
+            page.load();
+        });
     }
 
     P5Support.DataSource {
@@ -101,12 +108,17 @@ KCM.SimpleKCM {
                     onActivated: (i) => page.setLevel(modelData.id, page.levelKeys[i])
                 }
                 QQC2.Button {
+                    visible: !modelData.google
                     icon.name: "list-remove"
                     QQC2.ToolTip.text: i18n("Remove this calendar")
                     QQC2.ToolTip.visible: hovered
                     onClicked: page.remove(modelData.id)
                 }
             }
+        }
+        QQC2.CheckBox {
+            id: useGoogle
+            text: i18n("Read Google Calendar directly (the widget asks for the key if there is none)")
         }
         QQC2.Button {
             visible: !page.adding

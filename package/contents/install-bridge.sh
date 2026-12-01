@@ -18,7 +18,7 @@ ok() { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
 
 if [ "${1:-}" = "--uninstall" ]; then
   systemctl --user disable --now thunderbird-bg.service mailbridge.service 2>/dev/null || true
-  rm -f "$BIN" "$HOME/.local/bin/mailbridge_ics.py" "$HOME/.local/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_google.py" "$HOME/.local/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-calendar" "$HOME/.local/bin/mailwidget-open-app" "$UNITS/mailbridge.service" "$UNITS/thunderbird-bg.service" \
+  rm -f "$BIN" "$HOME/.local/bin/mailbridge_ics.py" "$HOME/.local/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_store.py" "$HOME/.local/bin/mailbridge_google.py" "$HOME/.local/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-calendar" "$HOME/.local/bin/mailwidget-open-app" "$UNITS/mailbridge.service" "$UNITS/thunderbird-bg.service" \
     "$HOME/.local/share/applications/thunderbird-widget.desktop"
   systemctl --user daemon-reload
   ok "helper removed (the widget profile, the key in ~/.config/mailbridge/ and the KWin rule are left as they are)"
@@ -54,6 +54,7 @@ install -m 0755 "$HERE/bin/mailbridge-calendar" "$HOME/.local/bin/mailbridge-cal
 install -m 0644 "$HERE/bin/mailbridge_google.py" "$HOME/.local/bin/mailbridge_google.py"
 install -m 0755 "$HERE/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-google"
 install -m 0644 "$HERE/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_setup.py"
+install -m 0644 "$HERE/bin/mailbridge_store.py" "$HOME/.local/bin/mailbridge_store.py"
 install -m 0644 "$HERE/systemd/mailbridge.service" "$UNITS/mailbridge.service"
 systemctl --user daemon-reload
 systemctl --user enable mailbridge.service && systemctl --user restart mailbridge.service
