@@ -3,6 +3,8 @@
 
   POST /state     アドオン → 受信箱の状態（未読の数・新しい順のメール）を置く
   GET  /state     ウィジェット → 状態を読む（alive＝受信箱の状態が STALE 秒以内に届いたか）
+  GET  /state?label=<Gmail のラベル番号>&unread=1  ラベル・未読だけの見え方（Gmail 直結のときだけ。10 分頼まれなければやめる）
+  GET  /labels    選べるラベル（受信トレイ・スター付き・重要・自分のラベル）
   POST /command   ウィジェット → 「開く」「受信箱」「新規作成」の依頼を積む
   GET  /commands  アドオン → 依頼を受け取る（最大 25 秒待つ）
   POST /tasks           アドオン → 未完了の ToDo とリストを置く（Task Widget）
@@ -36,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -48,6 +51,7 @@ except ImportError:  # python3-dateutil が無い: 予定だけ出ない。メ�
     expand = fetch = parse_calendar = None
 import mailbridge_store as store  # noqa: E402
 from mailbridge_google import Calendar, GoogleError, Mail, Tasks  # noqa: E402
+from mailbridge_google import client as gclient  # noqa: E402
 from mailbridge_setup import Setup, check_input  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -234,6 +238,11 @@ GOOGLE_STALE = 600
 mail = Mail()
 mail_ok = 0.0
 mail_wake = threading.Event()
+# 受信トレイ以外の見え方（ラベル・未読だけ）。ウィジェットが GET /state?label=…&unread=1 で頼む。
+# 10 分頼まれなければ読むのをやめる。新着の通知は受信トレイ全体だけで出す
+views: dict[str, dict] = {}   # "ラベル|0or1" → {"label", "unread", "asked", "state"}
+VIEW_FORGET = 600
+labels: list[dict] = []
 gcal = Calendar()
 gcal_ok, gcal_error = 0.0, ""
 GCAL_STALE = 3600
@@ -297,6 +306,44 @@ def notify_mail(m: dict) -> None:
         open_gmail("#all/" + m["id"])
 
 
+def mark_read_locally(ids: set) -> None:
+    """既読にした分を、次に Gmail を読むまでの間も既読で見せる"""
+    global state
+    with cond:
+        for st in [state] + [v["state"] for v in views.values() if v.get("state")]:
+            hit = [m for m in st.get("messages", []) if m["id"] in ids and not m["read"]]
+            for m in hit:
+                m["read"] = True
+            st["unread"] = max(0, st.get("unread", 0) - len(hit))
+            if st.get("unreadOnly"):
+                st["messages"] = [m for m in st["messages"] if m["id"] not in ids]
+
+
+def collect_views(inbox: dict) -> None:
+    """頼まれている見え方を読む。1 つ読めなくても、ほかは続ける"""
+    global labels
+    keep = {m["id"] for m in inbox["messages"]}
+    with cond:
+        wanted = [v for k, v in views.items() if time.time() - v["asked"] < VIEW_FORGET]
+        for k in [k for k, v in views.items() if time.time() - v["asked"] >= VIEW_FORGET]:
+            del views[k]
+    for v in wanted:
+        try:
+            got = mail.collect(v["label"], v["unread"])
+            with cond:
+                v["state"] = {**got, "updated": time.time(), "unreadOnly": v["unread"]}
+        except Exception as e:
+            print(f"gmail view {v['label']}: {e if isinstance(e, GoogleError) else type(e).__name__}", flush=True)
+        keep |= {m["id"] for m in (v.get("state") or {}).get("messages", [])}
+    mail.forget_except(keep)
+    try:
+        found = mail.labels()
+        with cond:
+            labels = found
+    except Exception:
+        pass
+
+
 def mail_loop() -> None:
     global state, mail_ok
     error, known, newest = "", None, ""
@@ -313,6 +360,7 @@ def mail_loop() -> None:
                 save_json(STATE_FILE, state)
             for m in fresh_mail[:5]:
                 threading.Thread(target=notify_mail, args=(m,), daemon=True).start()
+            collect_views(d)
             google_worked("mail")
             if error:
                 print("gmail: ok", flush=True)
@@ -395,14 +443,40 @@ class Handler(BaseHTTPRequestHandler):
         global last_seen
         if not self.authorized():
             return self.reply(401)
-        if self.path == "/state":
+        path, _, query = self.path.partition("?")
+        if path == "/state" and query:
+            q = urllib.parse.parse_qs(query)
+            label = (q.get("label") or ["INBOX"])[0] or "INBOX"
+            unread = (q.get("unread") or ["0"])[0] == "1"
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", label):
+                return self.reply(400)
+            if label != "INBOX" or unread:
+                key = f"{label}|{int(unread)}"
+                with cond:
+                    v = views.get(key)
+                    if not v:
+                        if len(views) >= 8:
+                            return self.reply(429)
+                        v = views[key] = {"label": label, "unread": unread, "asked": time.time(), "state": None}
+                        mail_wake.set()
+                    v["asked"] = time.time()
+                    got = v["state"]
+                    if not got:
+                        return self.reply(200, {"unread": 0, "account": state.get("account", ""), "messages": [], "alive": fresh(state), "loading": True})
+                    return self.reply(200, {**got, "alive": fresh(got)})
+        if path == "/state":
             with cond:
                 return self.reply(200, {**state, "alive": fresh(state)})
+        if self.path == "/labels":
+            with cond:
+                return self.reply(200, labels)
         if self.path == "/tasks":
             with cond:
                 return self.reply(200, {**tasks, "alive": fresh(tasks)})
         if self.path == "/google":
-            return self.reply(200, {n: {"state": google_state[n], "setup": setups[n].status()} for n in google_state})
+            out = {n: {"state": google_state[n], "setup": setups[n].status()} for n in google_state}
+            out["mail"]["canModify"] = mail.can_modify()
+            return self.reply(200, out)
         if self.path == "/calendar":
             with cond:
                 out = {**calendar, "prefs": prefs, "actions": actions[:], "alive": calendar["updated"] is not None}
@@ -507,11 +581,30 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/google/retry":
                 setup_done(data["service"])
                 return self.reply(200)
-            client_id, client_secret = str(data.get("client_id", "")).strip(), str(data.get("client_secret", "")).strip()
+            if data.get("stored") is True:  # 許可を広げ直す: 保管庫にあるクライアントを中継が自分で使う（値は外に出さない）
+                try:
+                    c = gclient("google-" + str(data["service"]))
+                    client_id, client_secret = c["client_id"], c["client_secret"]
+                except Exception:
+                    return self.reply(400, {"error": "store"})
+            else:
+                client_id, client_secret = str(data.get("client_id", "")).strip(), str(data.get("client_secret", "")).strip()
             bad = check_input(client_id, client_secret)
             if bad:
                 return self.reply(400, {"error": bad})
             return self.reply(200, {"url": s.start(client_id, client_secret)})
+        if self.path == "/command" and data.get("type") == "mail-read":
+            # 開かずに既読にする（Gmail 直結のときだけ）。許可が読むだけなら 403 {"error": "scope"}
+            ids = data.get("ids")
+            if not (isinstance(ids, list) and 0 < len(ids) <= 100 and all(isinstance(i, str) and re.fullmatch(r"[0-9a-f]{8,32}", i) for i in ids)):
+                return self.reply(400)
+            try:
+                mail.mark_read(ids)
+            except GoogleError as e:
+                return self.reply(403 if str(e) in ("scope", "HTTP 403") else 502, {"error": "scope" if str(e) in ("scope", "HTTP 403") else "network"})
+            mark_read_locally(set(ids))
+            mail_wake.set()
+            return self.reply(200, {"ok": True})
         if self.path == "/command":
             if data.get("type") not in COMMAND_TYPES:
                 return self.reply(400)

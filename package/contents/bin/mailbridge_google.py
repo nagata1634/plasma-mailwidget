@@ -8,8 +8,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SCOPES = {"google-tasks": "https://www.googleapis.com/auth/tasks", "google-mail": "https://www.googleapis.com/auth/gmail.metadata",
-          "google-calendar": "https://www.googleapis.com/auth/calendar.readonly"}  # メールは本文を読まない
+SCOPES = {"google-tasks": "https://www.googleapis.com/auth/tasks", "google-mail": "https://www.googleapis.com/auth/gmail.modify",
+          "google-calendar": "https://www.googleapis.com/auth/calendar.readonly"}
+# メールは既読にするため gmail.modify（2026-12-02 本人）。作りとして読むのは差出人・件名・日時だけ、変えるのは「未読」を外すことだけ。
+# 本文を読む・ごみ箱へ移す・消す処理は持たない
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
@@ -59,6 +61,7 @@ class Api:
     def __init__(self):
         self.client = self.refresh = None
         self.access, self.until = "", 0.0
+        self.granted = ""  # 最後に Google が答えた許可の範囲
 
     def token(self) -> str:
         if not self.client:
@@ -73,6 +76,7 @@ class Api:
                     self.client = None
                 raise
             self.access, self.until = t["access_token"], time.time() + int(t.get("expires_in", 3600)) - 120
+            self.granted = t.get("scope", "")
         return self.access
 
     def call(self, method: str, path: str, body=None) -> dict:
@@ -125,23 +129,53 @@ class Mail(Api):
         self.cache: dict[str, dict] = {}  # 差出人・件名・日時は変わらない。既読だけ毎回見る
         self.account = ""
 
-    def collect(self) -> dict:
+    def collect(self, label: str = "INBOX", unread_only: bool = False) -> dict:
+        """label: Gmail のラベルの番号（INBOX・STARRED・IMPORTANT・Label_…）。unread_only なら未読だけ"""
         if not self.account:
             self.account = self.call("GET", "/profile").get("emailAddress", "")
-        unread = int(self.call("GET", "/labels/INBOX").get("messagesUnread", 0))
-        ids = [m["id"] for m in self.call("GET", f"/messages?labelIds=INBOX&maxResults={self.KEEP}").get("messages", [])]
-        unread_ids = {m["id"] for m in self.call("GET", "/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=100").get("messages", [])}
-        q = "?format=metadata&metadataHeaders=From&metadataHeaders=Subject"
+        q = lambda v: urllib.parse.quote(v, safe="")
+        unread = int(self.call("GET", f"/labels/{q(label)}").get("messagesUnread", 0))
+        base = f"/messages?labelIds={q(label)}"
+        unread_ids = {m["id"] for m in self.call("GET", f"{base}&labelIds=UNREAD&maxResults=100").get("messages", [])}
+        if unread_only:
+            ids = [m["id"] for m in self.call("GET", f"{base}&labelIds=UNREAD&maxResults={self.KEEP}").get("messages", [])]
+        else:
+            ids = [m["id"] for m in self.call("GET", f"{base}&maxResults={self.KEEP}").get("messages", [])]
+        meta = "?format=metadata&metadataHeaders=From&metadataHeaders=Subject"
         for i in ids:
             if i not in self.cache:
-                m = self.call("GET", f"/messages/{i}{q}")
+                m = self.call("GET", f"/messages/{i}{meta}")
                 h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
                 name, addr = email.utils.parseaddr(h.get("from", ""))
                 self.cache[i] = {"id": i, "from": name or addr, "subject": h.get("subject", ""), "date": int(m["internalDate"])}
-        self.cache = {i: self.cache[i] for i in ids}
-        out = [{**m, "date": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(m["date"] / 1000)), "read": i not in unread_ids}
-               for i, m in self.cache.items()]
+        out = [{**self.cache[i], "date": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.cache[i]["date"] / 1000)), "read": i not in unread_ids}
+               for i in ids]
         return {"unread": unread, "account": self.account, "messages": sorted(out, key=lambda m: m["date"], reverse=True)}
+
+    def can_modify(self) -> bool:
+        """前の許可（読むだけ）のままなら False。既読にするには許可を広げ直す"""
+        return SCOPES[self.service] in self.granted.split()
+
+    def mark_read(self, ids: list[str]) -> None:
+        """「未読」のラベルを外すだけ（ほかは変えない）"""
+        self.token()
+        if not self.can_modify():
+            raise GoogleError("scope")
+        self.call("POST", "/messages/batchModify", {"ids": ids, "removeLabelIds": ["UNREAD"]})
+
+    def forget_except(self, keep: set) -> None:
+        """どの見え方にも出ないメールの控えを捨てる"""
+        self.cache = {i: m for i, m in self.cache.items() if i in keep}
+
+    SYSTEM = {"INBOX": "受信トレイ", "STARRED": "スター付き", "IMPORTANT": "重要"}
+
+    def labels(self) -> list[dict]:
+        """選べるラベル: 受信トレイ・スター付き・重要と、自分で作ったラベル（名前順）"""
+        got = self.call("GET", "/labels").get("labels", [])
+        have = {l["id"] for l in got}
+        system = [{"id": i, "name": n} for i, n in self.SYSTEM.items() if i in have or i == "INBOX"]
+        mine = sorted(({"id": l["id"], "name": l.get("name", "")} for l in got if l.get("type") == "user"), key=lambda l: l["name"])
+        return system + mine
 
 
 class Calendar(Api):

@@ -8,5 +8,11 @@
     <entry name="size" type="Int"><default>3</default></entry>
     <!-- how often to ask the helper (seconds) -->
     <entry name="interval" type="Int"><default>5</default></entry>
+    <!-- which mail to show: a Gmail label id (INBOX, STARRED, IMPORTANT, Label_…) and/or unread only (Gmail direct only) -->
+    <entry name="label" type="String"><default>INBOX</default></entry>
+    <entry name="labelName" type="String"><default></default></entry>
+    <entry name="unreadOnly" type="Bool"><default>false</default></entry>
+    <!-- labels the helper offered last time, for the settings page (JSON) -->
+    <entry name="labelChoices" type="String"><default>[]</default></entry>
   </group>
 </kcfg>

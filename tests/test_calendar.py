@@ -67,3 +67,12 @@ m.gcal.client = None; closed[0] = True; m.refresh_calendars(); assert m.google_s
 m.HAS_CALENDAR = False; fail[0] = "URLError"; m.refresh_calendars(); assert m.calendar["calendars"] == []                                       # dateutil が無くても止まらない
 assert "SECRETADDR" not in json.dumps(m.calendar) + text()
 print("予定の試験 合格")
+# ---- ICS: 隔週・平日の繰り返しは予定の時刻帯で数える（UTC だと朝の予定が前日に寄り 1 週ずれる）
+import mailbridge_ics as ics
+from zoneinfo import ZoneInfo
+J = ZoneInfo("Asia/Tokyo")
+ICS = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:w@x", "SUMMARY:就業", "DTSTART;TZID=Asia/Tokyo:20260824T062500", "DTEND;TZID=Asia/Tokyo:20260824T151000",
+                   "RRULE:FREQ=WEEKLY;UNTIL=20261219T000000Z;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR", "EXDATE;TZID=Asia/Tokyo:20261201T062500", "END:VEVENT", "END:VCALENDAR", ""])
+got = [datetime.fromisoformat(e["start"]).astimezone(J).strftime("%m/%d") for e in ics.expand(ICS, "c", datetime(2026, 11, 29, tzinfo=J), datetime(2026, 12, 13, tzinfo=J))]
+assert got == ["11/30", "12/02", "12/03", "12/04"], got
+print("ics ok")

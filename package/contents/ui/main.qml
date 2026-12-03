@@ -57,12 +57,30 @@ PlasmoidItem {
         if (!onDesktop) root.expanded = false;
     }
 
+    // which mail: the inbox, or a label and/or unread only (asked from the helper per widget)
+    readonly property string label: Plasmoid.configuration.label || "INBOX"
+    readonly property bool unreadOnly: Plasmoid.configuration.unreadOnly
+    readonly property bool filtered: label !== "INBOX" || unreadOnly
+    readonly property string statePath: filtered ? "/state?label=" + encodeURIComponent(label) + "&unread=" + (unreadOnly ? "1" : "0") : "/state"
+    readonly property string viewTitle: !filtered ? "" : [label === "INBOX" ? i18n("Inbox") : (Plasmoid.configuration.labelName || label), unreadOnly ? i18n("unread only") : ""].filter(x => x).join(" · ")
+    property double labelsAsked: 0
+    function refreshLabels() { // keep the choices for the settings page (it cannot ask the helper itself)
+        if (Date.now() - labelsAsked < 10 * 60 * 1000) return;
+        labelsAsked = Date.now();
+        request("GET", "/labels", undefined, (x) => {
+            if (x.status !== 200) return;
+            const text = x.responseText;
+            if (text !== "[]" && text !== Plasmoid.configuration.labelChoices) Plasmoid.configuration.labelChoices = text;
+        });
+    }
+    onStatePathChanged: { root.messages = []; root.unread = 0; refresh(); }
+
     function loadToken() { exec.run("sh -c 'cat \"$HOME/.config/mailbridge/token\" 2>/dev/null'"); }
 
     function refresh() {
         if (!token) { loadToken(); return; }
         const x = new XMLHttpRequest();
-        x.open("GET", base + "/state");
+        x.open("GET", base + statePath);
         x.setRequestHeader("X-Mailbridge-Token", token);
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE) return;
@@ -74,6 +92,7 @@ PlasmoidItem {
                 root.alive = !!s.alive;
                 root.bridge = true;
                 root.refreshGoogle();
+                root.refreshLabels();
             } else {
                 root.bridge = false;
                 root.alive = false;
@@ -82,6 +101,32 @@ PlasmoidItem {
         };
         x.send();
     }
+
+    // mark as read without opening (Gmail directly). The first time, Google must allow a little more (gmail.modify)
+    property bool needsMore: false
+    property string readProblem: ""
+    property int confirmAll: 0 // > 0 while "mark all as read" waits for the second press
+    function markRead(ids) {
+        if (!ids.length) return;
+        root.messages = root.messages.map(m => ids.includes(m.id) ? Object.assign({}, m, { read: true }) : m);
+        request("POST", "/command", { type: "mail-read", ids: ids.slice(0, 100) }, (x) => {
+            let d = {};
+            try { d = JSON.parse(x.responseText); } catch (e) {}
+            root.needsMore = x.status === 403 && d.error === "scope";
+            root.readProblem = x.status === 200 || root.needsMore ? "" : i18n("Could not mark it as read. Try again.");
+            root.refresh();
+        });
+    }
+    function allowMore() {
+        request("POST", "/google/setup", { service: "mail", stored: true }, (x) => {
+            let d = {};
+            try { d = JSON.parse(x.responseText); } catch (e) {}
+            if (x.status === 200 && String(d.url).startsWith("https://accounts.google.com/")) Qt.openUrlExternally(d.url);
+            else root.readProblem = i18n("Could not start. Open the wallet and try again.");
+        });
+    }
+    onGoogleChanged: if (google?.mail?.canModify) needsMore = false
+    Timer { interval: 4000; running: root.confirmAll > 0; onTriggered: root.confirmAll = 0 }
 
     function command(type, id) {
         const x = new XMLHttpRequest();
@@ -277,18 +322,66 @@ PlasmoidItem {
                         request: root.request
                     }
                 }
-                Column {
+                // the heading, "mark all as read", and the messages; scrolls when they do not fit
+                ColumnLayout {
                     anchors.fill: parent
                     spacing: full.gap
                     visible: !root.needsSetup && root.messages.length > 0 // the last list stays while Thunderbird reconnects
-                    Repeater {
-                        model: root.messages.slice(0, full.rows)
-                        delegate: MailCard {
-                            required property var modelData
-                            message: modelData
-                            width: list.width
-                            height: full.cardHeight
-                            onClicked: root.command("open", message.id)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.viewTitle !== "" || root.unread > 0
+                        PlasmaComponents.Label { // which label this widget shows
+                            Layout.fillWidth: true
+                            text: root.viewTitle
+                            elide: Text.ElideRight
+                            font.bold: true
+                            color: Kirigami.Theme.highlightColor
+                        }
+                        PlasmaComponents.ToolButton {
+                            readonly property var unreadIds: root.messages.filter(m => !m.read).map(m => m.id)
+                            visible: unreadIds.length > 0
+                            icon.name: "mail-mark-read"
+                            text: root.confirmAll > 0 ? i18n("Press again: %1 as read", unreadIds.length) : i18n("All read")
+                            onClicked: {
+                                if (root.confirmAll > 0) { root.confirmAll = 0; root.markRead(unreadIds); }
+                                else root.confirmAll = unreadIds.length;
+                            }
+                        }
+                    }
+                    RowLayout { // the first time: Google must allow marking as read
+                        Layout.fillWidth: true
+                        visible: root.needsMore || root.readProblem !== ""
+                        PlasmaComponents.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.negativeTextColor
+                            text: root.readProblem || i18n("To mark mail as read here, Gmail must allow it once more. Press the button and allow it on Google's page.")
+                        }
+                        PlasmaComponents.Button {
+                            visible: root.needsMore
+                            text: i18n("Allow")
+                            onClicked: root.allowMore()
+                        }
+                    }
+                    PlasmaComponents.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        ListView {
+                            id: messageList
+                            clip: true
+                            spacing: full.gap
+                            model: root.messages
+                            boundsBehavior: Flickable.StopAtBounds
+                            delegate: MailCard {
+                                required property var modelData
+                                message: modelData
+                                width: messageList.width
+                                height: full.cardHeight
+                                onClicked: root.command("open", message.id)
+                                onMarkRead: root.markRead([message.id])
+                            }
                         }
                     }
                 }
@@ -301,6 +394,7 @@ PlasmoidItem {
                     opacity: 0.7
                     text: !root.bridge ? i18n("The helper is not running.\nRun contents/install-bridge.sh once.")
                         : !root.alive ? i18n("The mail cannot be read right now. It is tried again by itself.")
+                        : root.filtered ? (root.viewTitle + "\n" + i18n("No mail here"))
                         : i18n("No mail in the inbox")
                 }
             }

@@ -64,6 +64,7 @@ PlasmoidItem {
         const d = startOf(e);
         const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+        if (diff < 0 && endOf(e) <= today) return Qt.formatDate(d, i18nc("day heading in the list, Qt format", "ddd, MMM d")); // over (seen by scrolling back)
         if (diff <= 0) return i18n("Today");
         if (diff === 1) return i18n("Tomorrow");
         return Qt.formatDate(d, i18nc("day heading in the list, Qt format", "ddd, MMM d"));
@@ -197,56 +198,83 @@ PlasmoidItem {
         readonly property color accent: Kirigami.Theme.negativeTextColor
         property var dayOverlay: null // medium: the day whose events are shown on top of the month
 
-        /** day headings and events from `from` (the agenda), as many as fit in `h` */
-        function agenda(from, h) {
-            const out = [];
-            let used = 0, lastDay = "";
+        /** every event (not hidden) with day headings, and where `from` starts (the first one not over yet) */
+        function agendaAll(from) {
+            const items = [];
+            let lastDay = "", start = -1;
             const today = root.dayKey(from) === root.dayKey(root.now);
-            const start = today ? root.now : new Date(from.getFullYear(), from.getMonth(), from.getDate());
+            const begin = today ? root.now : new Date(from.getFullYear(), from.getMonth(), from.getDate());
             for (const e of root.events) {
                 if (root.levelOf(e.calendarId) === "hide") continue;
-                if (root.endOf(e) <= start && !(e.allDay && today && root.dayKey(root.startOf(e)) === root.dayKey(root.now))) continue;
                 const label = root.dayLabel(e);
-                const need = (label !== lastDay ? headerHeight : 0) + rowHeight;
-                if (used + need > h) break;
-                if (label !== lastDay) out.push({ header: label });
-                out.push({ event: e });
-                used += need;
+                const ahead = !(root.endOf(e) <= begin && !(e.allDay && today && root.dayKey(root.startOf(e)) === root.dayKey(root.now)));
+                if (label !== lastDay || (ahead && start < 0)) {
+                    if (ahead && start < 0) start = items.length;
+                    items.push({ header: label });
+                } else if (ahead && start < 0) {
+                    start = items.length;
+                }
+                items.push({ event: e });
                 lastDay = label;
             }
-            return out;
+            return { items: items, start: start < 0 ? items.length : start };
         }
 
+        // scrolls: down for later events, up for earlier ones; goes back to `from` when left alone
         component AgendaList: Item {
             id: listArea
             property date from: root.now
-            Column {
+            readonly property var all: full.agendaAll(listArea.from)
+            readonly property real startY: {
+                let y = 0;
+                for (let i = 0; i < all.start; i++) y += all.items[i].header !== undefined ? full.headerHeight : full.rowHeight;
+                return y;
+            }
+            readonly property bool nothingAhead: all.start >= all.items.length
+            property double touched: 0
+            function home() { flick.contentY = Math.max(0, Math.min(startY, flick.contentHeight - flick.height)); }
+            onFromChanged: { touched = 0; Qt.callLater(home); }
+            onStartYChanged: if (Date.now() - touched > 90000) Qt.callLater(home)
+            Timer { interval: 15000; repeat: true; running: true; onTriggered: if (listArea.touched && !flick.moving && Date.now() - listArea.touched > 90000) { listArea.touched = 0; listArea.home(); } }
+            Flickable {
+                id: flick
                 anchors.fill: parent
-                spacing: 0
-                Repeater {
-                    model: full.agenda(listArea.from, listArea.height)
-                    delegate: Loader {
-                        required property var modelData
-                        width: listArea.width
-                        height: modelData.header !== undefined ? full.headerHeight : full.rowHeight
-                        sourceComponent: modelData.header !== undefined ? headerComp : rowComp
-                        Component {
-                            id: headerComp
-                            PlasmaComponents.Label {
-                                text: modelData.header
-                                verticalAlignment: Text.AlignBottom
-                                font.bold: true
-                                opacity: 0.7
-                                font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+                clip: true
+                contentWidth: width
+                contentHeight: column.height + Math.max(0, height - (column.height - listArea.startY)) // room so `from` can sit at the top
+                boundsBehavior: Flickable.StopAtBounds
+                onMovementStarted: listArea.touched = Date.now()
+                onMovementEnded: listArea.touched = Date.now()
+                Component.onCompleted: listArea.home()
+                Column {
+                    id: column
+                    width: flick.width
+                    spacing: 0
+                    Repeater {
+                        model: listArea.all.items
+                        delegate: Loader {
+                            required property var modelData
+                            width: column.width
+                            height: modelData.header !== undefined ? full.headerHeight : full.rowHeight
+                            sourceComponent: modelData.header !== undefined ? headerComp : rowComp
+                            Component {
+                                id: headerComp
+                                PlasmaComponents.Label {
+                                    text: modelData.header
+                                    verticalAlignment: Text.AlignBottom
+                                    font.bold: true
+                                    opacity: 0.7
+                                    font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+                                }
                             }
-                        }
-                        Component {
-                            id: rowComp
-                            EventRow {
-                                event: modelData.event
-                                color: root.colorOf(modelData.event.calendarId)
-                                past: !modelData.event.allDay && new Date(modelData.event.end) < root.now
-                                onClicked: root.detail = modelData.event
+                            Component {
+                                id: rowComp
+                                EventRow {
+                                    event: modelData.event
+                                    color: root.colorOf(modelData.event.calendarId)
+                                    past: new Date(modelData.event.end) < root.now && !(modelData.event.allDay && root.dayKey(root.startOf(modelData.event)) === root.dayKey(root.now))
+                                    onClicked: root.detail = modelData.event
+                                }
                             }
                         }
                     }
@@ -258,7 +286,7 @@ PlasmoidItem {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 opacity: 0.7
-                visible: full.agenda(listArea.from, listArea.height).length === 0
+                visible: listArea.nothingAhead && flick.contentY >= listArea.startY - 1
                 text: root.status() || i18n("No upcoming events")
             }
         }
@@ -385,10 +413,21 @@ PlasmoidItem {
             DayList { Layout.fillWidth: true; Layout.fillHeight: true; day: root.now }
         }
 
-        // medium: the month; a tapped day's events on top
+        // medium: the month; a tapped day's events on top. If the events cannot be read, say why under the month
+        PlasmaComponents.Label {
+            id: monthProblem
+            visible: full.mode === 1 && root.status() !== ""
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Kirigami.Units.smallSpacing }
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.negativeTextColor
+            text: root.status()
+        }
         MonthView {
             id: monthMedium
             anchors.fill: parent
+            anchors.bottomMargin: Kirigami.Units.smallSpacing + (monthProblem.visible ? monthProblem.implicitHeight + Kirigami.Units.smallSpacing : 0)
             anchors.margins: Kirigami.Units.smallSpacing
             visible: full.mode === 1
             widget: root

@@ -168,3 +168,45 @@ msgstr "Google カレンダーにつなぐ"
 
 msgid "The events are only read, never changed."
 msgstr "予定は読むだけで、変えません。"
+
+msgid "Inbox"
+msgstr "受信トレイ"
+
+msgid "unread only"
+msgstr "未読だけ"
+
+msgid "No mail here"
+msgstr "メールはありません"
+
+msgid "Show:"
+msgstr "表示するメール:"
+
+msgid "Unread only"
+msgstr "未読だけ"
+
+msgid "Labels appear here after Gmail is connected. Choosing a label or unread only works with Gmail directly (not through Thunderbird)."
+msgstr "Gmail につながると、ここにラベルが出ます。ラベルや未読だけの表示は、Gmail 直結のときだけ使えます（Thunderbird 経由では使えません）。"
+
+msgid "Mark as read"
+msgstr "既読にする"
+
+msgid "Could not mark it as read. Try again."
+msgstr "既読にできませんでした。もう一度試してください。"
+
+msgid "Could not start. Open the wallet and try again."
+msgstr "始められませんでした。ウォレットを開いてから、もう一度試してください。"
+
+msgid "Press again: %1 as read"
+msgstr "もう一度押すと %1 件を既読に"
+
+msgid "All read"
+msgstr "全部既読"
+
+msgid "To mark mail as read here, Gmail must allow it once more. Press the button and allow it on Google's page."
+msgstr "ここで既読にするには、Gmail の許可をもう一度もらう必要があります。ボタンを押して、Google の画面で許可してください。"
+
+msgid "Allow"
+msgstr "許可する"
+
+msgid "Only sender, subject and date are read, never the text. The only change it makes is marking mail as read."
+msgstr "読むのは差出人・件名・日時だけで、本文は読みません。変えるのは「既読にする」ことだけです。"

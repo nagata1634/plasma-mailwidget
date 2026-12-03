@@ -16,5 +16,5 @@
     "FormFactors": ["desktop", "panel"]
   },
   "X-Plasma-API-Minimum-Version": "6.0",
-  "X-Koma": { "version": 1, "sizes": ["4x2", "2x1", "4x4"] }
+  "X-Koma": { "version": 1, "sizes": ["4x4", "2x2", "4x2", "2x4", "6x2", "6x4"] }
 }

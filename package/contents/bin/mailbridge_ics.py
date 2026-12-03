@@ -202,7 +202,9 @@ def expand(text: str, calendar_id: str, start: datetime, end: datetime) -> list[
             lo = (start - length - timedelta(days=1)).astimezone(LOCAL).replace(tzinfo=None)
             hi = end.astimezone(LOCAL).replace(tzinfo=None)
         else:
-            dtstart = st.astimezone(UTC)
+            # 曜日（BYDAY）や隔週の数え方は予定自身の時刻帯で決まる。UTC にすると
+            # 朝 9 時前の予定が前日（日曜）に寄り、隔週が 1 週ずれる（2026-12-03 実害）
+            dtstart = st
             lo, hi = start - length - timedelta(days=1), end
             # UNTIL が時刻帯なしで書かれていても読めるように UTC にそろえる
             lines[0] = re.sub(r"UNTIL=(\d{8})(?:T(\d{6}))?Z?", lambda m: f"UNTIL={m.group(1)}T{m.group(2) or '235959'}Z", lines[0])

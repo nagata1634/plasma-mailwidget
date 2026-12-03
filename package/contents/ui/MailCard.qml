@@ -8,6 +8,7 @@ Rectangle {
     id: card
     required property var message
     signal clicked()
+    signal markRead()
 
     radius: Kirigami.Units.cornerRadius * 2
     color: hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.15) : Kirigami.Theme.backgroundColor
@@ -57,8 +58,19 @@ Rectangle {
         PlasmaComponents.Label {
             Layout.alignment: Qt.AlignTop | Qt.AlignRight
             Layout.topMargin: Kirigami.Units.smallSpacing
+            visible: !readButton.visible
             text: card.shortDate(card.message.date)
             font.bold: !card.message.read
+        }
+        PlasmaComponents.ToolButton { // open nothing: just remove "unread" in Gmail
+            id: readButton
+            visible: hover.hovered && !card.message.read
+            Layout.alignment: Qt.AlignVCenter
+            icon.name: "mail-mark-read"
+            text: i18n("Mark as read")
+            display: PlasmaComponents.AbstractButton.IconOnly
+            onClicked: card.markRead()
+            PlasmaComponents.ToolTip { text: readButton.text }
         }
     }
 

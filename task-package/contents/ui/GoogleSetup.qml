@@ -130,7 +130,7 @@ QQC2.ScrollView {
                 opacity: 0.7
                 font: Kirigami.Theme.smallFont
                 text: i18n("The codes are kept in the wallet, and only after Google accepted them.")
-                    + (setup.service === "mail" ? " " + i18n("Only sender, subject and date are read, never the text.") : setup.service === "calendar" ? " " + i18n("The events are only read, never changed.") : "")
+                    + (setup.service === "mail" ? " " + i18n("Only sender, subject and date are read, never the text. The only change it makes is marking mail as read.") : setup.service === "calendar" ? " " + i18n("The events are only read, never changed.") : "")
                     + (setup.extra ? "\n" + setup.extra : "")
             }
         }
