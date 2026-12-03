@@ -36,7 +36,7 @@ KCM.SimpleKCM {
             enabled: page.lists.length > 0
         }
         QQC2.Label {
-            text: i18n("The lists come from the widget's Thunderbird. For Google Tasks, install the add-on “Provider for Google Calendar” there and add your Google account's task lists.")
+            text: i18n("The lists are your Google Tasks lists. They appear here after Google Tasks is connected in the widget.")
             wrapMode: Text.WordWrap
             Layout.maximumWidth: Kirigami.Units.gridUnit * 24
             opacity: 0.7

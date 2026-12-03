@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from mailbridge_google import SCOPES, Calendar, GoogleError, Mail, Tasks, client, save, token_request  # noqa: E402
+from mailbridge_google import SCOPES, Calendar, GoogleError, Mail, Tasks, client, save, scope, token_request  # noqa: E402
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 
@@ -42,7 +42,7 @@ def login(service):
     redirect = f"http://127.0.0.1:{srv.server_port}"
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     print(AUTH + "?" + urllib.parse.urlencode({
-        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": SCOPES[service], "state": state,
+        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": scope(service), "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}), flush=True)
     end = time.time() + 1800
     while not got and time.time() < end:

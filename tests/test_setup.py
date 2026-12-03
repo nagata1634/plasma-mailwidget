@@ -45,7 +45,7 @@ assert call("/google/setup", {"service": "drive", "client_id": CID, "client_secr
 def go(service, **over):
     c, d = call("/google/setup", {"service": service, "client_id": " " + CID + " ", "client_secret": SEC}); assert c == 200
     u = d["url"]; q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(u).query))
-    assert u.startswith("https://accounts.google.com/") and SEC not in u and q["scope"] == g.SCOPES["google-" + service] and q["redirect_uri"].startswith("http://127.0.0.1:")
+    assert u.startswith("https://accounts.google.com/") and SEC not in u and q["scope"] == g.scope("google-" + service) and q["redirect_uri"].startswith("http://127.0.0.1:")
     args = {"state": q["state"], "code": "c0de", **over}; args = {k: v for k, v in args.items() if v}
     try: urllib.request.urlopen(q["redirect_uri"] + "/?" + urllib.parse.urlencode(args), timeout=5).read()
     except urllib.error.HTTPError as e: return e.code

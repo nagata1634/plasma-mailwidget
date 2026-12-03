@@ -7,7 +7,8 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
 // Mail Widget: an iOS-style view of the inbox.
-// Data comes from the local helper (mailbridge, 127.0.0.1:47819): Gmail directly, or a background Thunderbird.
+// Data comes from the local helper (mailbridge, 127.0.0.1:47819), which reads Gmail directly.
+// Opening (the round icon, the count, a message, new message) always uses Gmail in the browser.
 PlasmoidItem {
     id: root
 
@@ -18,7 +19,7 @@ PlasmoidItem {
     property int unread: 0
     property string account: ""
     property bool bridge: false // helper answered
-    property bool alive: false  // Thunderbird's add-on is connected
+    property bool alive: false  // the helper read Gmail a moment ago
 
     // Google key state from the helper (null with an older helper): asked only while there is no fresh data
     property var google: null
@@ -52,9 +53,25 @@ PlasmoidItem {
         function run(cmd) { connectSource(cmd); }
     }
 
-    function openApp() { // the normal Thunderbird if it was set up (install-bridge.sh --thunderbird), otherwise Gmail in the browser
-        exec.run("sh -c 'a=\"$HOME/.local/bin/mailwidget-open-app\"; if [ -x \"$a\" ]; then setsid -f \"$a\"; else setsid -f xdg-open https://mail.google.com/; fi >/dev/null 2>&1'");
-        if (!onDesktop) root.expanded = false;
+    /** Gmail in the browser, at the label this widget shows (the helper builds the address) */
+    function openInbox() { command("inbox"); }
+
+    // the round icon: your Google photo, or Google's "G" (both fetched by the helper), or the mail icon
+    property string avatarSource: ""
+    property string avatarKind: "none"
+    property double avatarAsked: 0
+    function refreshAvatar(force) {
+        if (!force && Date.now() - avatarAsked < 10 * 60 * 1000) return;
+        avatarAsked = Date.now();
+        request("GET", "/avatar", undefined, (x) => {
+            if (x.status !== 200) { root.avatarAsked = 0; return; }
+            let d = {};
+            try { d = JSON.parse(x.responseText); } catch (e) {}
+            const ok = (d.kind === "photo" || d.kind === "google") && /^image\/(png|jpeg|gif|webp)$/.test(d.type) && typeof d.data === "string";
+            const src = ok ? "data:" + d.type + ";base64," + d.data : "";
+            if (src !== root.avatarSource) root.avatarSource = src;
+            root.avatarKind = ok ? d.kind : "none";
+        });
     }
 
     // which mail: the inbox, or a label and/or unread only (asked from the helper per widget)
@@ -93,6 +110,7 @@ PlasmoidItem {
                 root.bridge = true;
                 root.refreshGoogle();
                 root.refreshLabels();
+                root.refreshAvatar(false);
             } else {
                 root.bridge = false;
                 root.alive = false;
@@ -126,6 +144,8 @@ PlasmoidItem {
         });
     }
     onGoogleChanged: if (google?.mail?.canModify) needsMore = false
+    // until the photo is there, ask every minute (after "Allow" in the settings the helper fetches it right away)
+    Timer { interval: 60000; running: root.avatarKind !== "photo"; repeat: true; onTriggered: root.refreshAvatar(true) }
     Timer { interval: 4000; running: root.confirmAll > 0; onTriggered: root.confirmAll = 0 }
 
     function command(type, id) {
@@ -133,7 +153,7 @@ PlasmoidItem {
         x.open("POST", base + "/command");
         x.setRequestHeader("X-Mailbridge-Token", token);
         x.setRequestHeader("Content-Type", "application/json");
-        x.send(JSON.stringify({ type: type, id: id }));
+        x.send(JSON.stringify({ type: type, id: id, label: label, labelName: Plasmoid.configuration.labelName || "", unread: unreadOnly }));
         if (!onDesktop) root.expanded = false;
     }
 
@@ -149,7 +169,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: i18n("Open mail")
             icon.name: "mail-folder-inbox"
-            onTriggered: root.openApp()
+            onTriggered: root.openInbox()
         },
         PlasmaCore.Action {
             text: i18n("New message")
@@ -203,18 +223,37 @@ PlasmoidItem {
         readonly property real gap: Kirigami.Units.smallSpacing * 1.5
         readonly property int rows: Math.max(1, Math.floor((list.height + gap) / (cardHeight + gap)))
 
-        // avatar (opens the inbox) and compose button, like the iOS widget
+        // avatar (opens this widget's label in Gmail) and compose button, like the iOS widget
         component Avatar: Rectangle {
             width: full.gu * 2.4; height: width; radius: width / 2
-            color: Kirigami.Theme.highlightColor
-            opacity: root.alive ? 1 : 0.4 // dimmed while Thunderbird is not connected
-            PlasmaComponents.Label {
-                anchors.centerIn: parent
-                text: (root.account || "?").charAt(0).toUpperCase()
-                color: Kirigami.Theme.highlightedTextColor
-                font.pixelSize: parent.height * 0.45
+            color: Kirigami.Theme.backgroundColor
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
+            Kirigami.Theme.inherit: false
+            opacity: root.alive ? 1 : 0.4 // dimmed while Gmail cannot be read
+            Kirigami.ShadowedImage { // your Google photo, round
+                anchors.fill: parent
+                visible: root.avatarKind === "photo"
+                source: root.avatarKind === "photo" ? root.avatarSource : ""
+                fillMode: Image.PreserveAspectCrop
+                radius: width / 2
+                color: "transparent"
             }
-            TapHandler { onTapped: root.openApp() }
+            Image { // Google's "G"
+                anchors.centerIn: parent
+                width: parent.width * 0.6; height: width
+                visible: root.avatarKind === "google"
+                source: root.avatarKind === "google" ? root.avatarSource : ""
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+            }
+            Kirigami.Icon { // neither could be fetched
+                anchors.centerIn: parent
+                width: parent.width * 0.6; height: width
+                visible: root.avatarKind === "none"
+                source: "mail-message"
+            }
+            TapHandler { onTapped: root.openInbox() }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             PlasmaComponents.ToolTip { text: root.alive ? i18n("Open mail") : i18n("Not connected") }
         }
@@ -250,7 +289,7 @@ PlasmoidItem {
                 font.pixelSize: Math.max(full.gu, Math.min(full.height * 0.5, full.width * 0.2))
                 font.bold: true
                 Accessible.name: i18np("%1 unread", "%1 unread", root.unread)
-                TapHandler { enabled: !root.needsSetup; onTapped: root.command("inbox") }
+                TapHandler { enabled: !root.needsSetup; onTapped: root.openInbox() }
             }
             ColumnLayout {
                 id: newest
@@ -326,7 +365,7 @@ PlasmoidItem {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: full.gap
-                    visible: !root.needsSetup && root.messages.length > 0 // the last list stays while Thunderbird reconnects
+                    visible: !root.needsSetup && root.messages.length > 0 // the last list stays while Gmail cannot be read
                     RowLayout {
                         Layout.fillWidth: true
                         visible: root.viewTitle !== "" || root.unread > 0

@@ -1,5 +1,5 @@
 [Unit]
-Description=Mail Widget helper: bridges Thunderbird and the Plasma widget on 127.0.0.1:47819
+Description=Mail Widget helper: reads Gmail, Google Tasks and Google Calendar for the Plasma widgets on 127.0.0.1:47819
 PartOf=graphical-session.target
 After=graphical-session.target
 

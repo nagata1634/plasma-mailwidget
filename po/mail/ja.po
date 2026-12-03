@@ -31,23 +31,14 @@ msgstr "メール"
 msgid "New message"
 msgstr "新規作成"
 
-msgid "Open Thunderbird"
-msgstr "Thunderbird を開く"
-
 msgid "No mail in the inbox"
 msgstr "受信箱にメールはありません"
 
 msgid "No unread mail"
 msgstr "未読はありません"
 
-msgid "Thunderbird is not connected"
-msgstr "Thunderbird とつながっていません"
-
 msgid "The helper is not running.\nRun contents/install-bridge.sh once."
 msgstr "仲介が動いていません。\ncontents/install-bridge.sh を 1 回実行してください。"
-
-msgid "Thunderbird is not connected.\nStart Thunderbird (systemctl --user start thunderbird-bg)."
-msgstr "Thunderbird とつながっていません。\nThunderbird を起動してください（systemctl --user start thunderbird-bg）。"
 
 msgctxt "date of a message from this year, Qt format"
 msgid "MMM d"
@@ -184,9 +175,6 @@ msgstr "表示するメール:"
 msgid "Unread only"
 msgstr "未読だけ"
 
-msgid "Labels appear here after Gmail is connected. Choosing a label or unread only works with Gmail directly (not through Thunderbird)."
-msgstr "Gmail につながると、ここにラベルが出ます。ラベルや未読だけの表示は、Gmail 直結のときだけ使えます（Thunderbird 経由では使えません）。"
-
 msgid "Mark as read"
 msgstr "既読にする"
 
@@ -210,3 +198,12 @@ msgstr "許可する"
 
 msgid "Only sender, subject and date are read, never the text. The only change it makes is marking mail as read."
 msgstr "読むのは差出人・件名・日時だけで、本文は読みません。変えるのは「既読にする」ことだけです。"
+
+msgid "Labels appear here after Gmail is connected. The round icon and the count open the same label in Gmail."
+msgstr "Gmail につながると、ここにラベルが出ます。丸いアイコンと件数を押すと、Gmail で同じラベルを開きます。"
+
+msgid "Round icon"
+msgstr "丸いアイコン"
+
+msgid "The round icon shows Google's G now. To show your Google account's photo there, Gmail must allow it once more: press the button and allow it on Google's page."
+msgstr "丸いアイコンには、いま Google の G を出しています。Google アカウントの写真を出すには、Gmail の許可をもう一度もらう必要があります。ボタンを押して、Google の画面で許可してください。"

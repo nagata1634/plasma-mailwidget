@@ -120,7 +120,7 @@ PlasmoidItem {
             for (const a of s.actions || []) if (a.type === "calendar-open") root.openDay(a.date ? localDate(a.date) : now);
         });
     }
-    /** the notification settings live in the widget; the add-on reads them from the helper */
+    /** the notification settings live in the widget; the helper uses them for the notifications */
     function pushLevels() { if (token) request("POST", "/calendar/prefs", { levels: levels() }); }
     Connections {
         target: Plasmoid.configuration

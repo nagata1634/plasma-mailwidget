@@ -10,14 +10,8 @@ msgstr "全般"
 msgid "Add new tasks to:"
 msgstr "新しい ToDo の追加先:"
 
-msgid "The lists come from the widget's Thunderbird. For Google Tasks, install the add-on “Provider for Google Calendar” there and add your Google account's task lists."
-msgstr "リストはウィジェット用の Thunderbird から来ます。Google ToDo は、そこにアドオン「Provider for Google Calendar」を入れて、Google アカウントの ToDo のリストを追加してください。"
-
 msgid "Tasks"
 msgstr "ToDo"
-
-msgid "Thunderbird is not connected"
-msgstr "Thunderbird とつながっていません"
 
 msgid "%1 open task"
 msgid_plural "%1 open tasks"
@@ -53,12 +47,6 @@ msgstr "追加"
 
 msgid "Mark as done"
 msgstr "完了にする"
-
-msgid "Thunderbird is not connected.\nRun the Mail Widget's contents/install-bridge.sh once."
-msgstr "Thunderbird とつながっていません。\nMail Widget の contents/install-bridge.sh を 1 回実行してください。"
-
-msgid "No task lists yet.\nAdd your Google task lists in the widget's Thunderbird (Provider for Google Calendar)."
-msgstr "ToDo のリストがまだありません。\nウィジェット用の Thunderbird で、Google の ToDo のリストを追加してください（Provider for Google Calendar）。"
 
 msgid "All done"
 msgstr "すべて完了"
@@ -194,3 +182,6 @@ msgstr "許可する"
 
 msgid "Only sender, subject and date are read, never the text. The only change it makes is marking mail as read."
 msgstr "読むのは差出人・件名・日時だけで、本文は読みません。変えるのは「既読にする」ことだけです。"
+
+msgid "The lists are your Google Tasks lists. They appear here after Google Tasks is connected in the widget."
+msgstr "リストは Google ToDo のリストです。ウィジェットで Google ToDo につなぐと、ここに出ます。"

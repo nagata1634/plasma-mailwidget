@@ -4,7 +4,7 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
   <kcfgfile name=""/>
   <group name="General">
-    <!-- the task list new tasks go to (Thunderbird's calendar id; empty = the first list) -->
+    <!-- the task list new tasks go to (Google Tasks list id; empty = the first list) -->
     <entry name="addList" type="String"><default></default></entry>
   </group>
 </kcfg>

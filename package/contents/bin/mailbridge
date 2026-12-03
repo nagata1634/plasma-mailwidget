@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Thunderbird のアドオン（mailbridge）と KDE のメールのウィジェットの仲介。127.0.0.1 だけで待ち受ける。
+"""Google（Gmail・Google ToDo・Google カレンダー）と KDE のウィジェットの仲介。127.0.0.1 だけで待ち受ける。
 
-  POST /state     アドオン → 受信箱の状態（未読の数・新しい順のメール）を置く
-  GET  /state     ウィジェット → 状態を読む（alive＝受信箱の状態が STALE 秒以内に届いたか）
-  GET  /state?label=<Gmail のラベル番号>&unread=1  ラベル・未読だけの見え方（Gmail 直結のときだけ。10 分頼まれなければやめる）
+  GET  /state     メールのウィジェット → 受信トレイの状態（未読の数・新しい順のメール。alive＝Gmail から STALE 秒以内に読めたか）
+  GET  /state?label=<Gmail のラベル番号>&unread=1  ラベル・未読だけの見え方（10 分頼まれなければやめる）
   GET  /labels    選べるラベル（受信トレイ・スター付き・重要・自分のラベル）
-  POST /command   ウィジェット → 「開く」「受信箱」「新規作成」の依頼を積む
-  GET  /commands  アドオン → 依頼を受け取る（最大 25 秒待つ）
-  POST /tasks           アドオン → 未完了の ToDo とリストを置く（Task Widget）
-  GET  /tasks           ToDo のウィジェット → 読む（alive＝ToDo が STALE 秒以内に届いたか）
+  GET  /avatar    丸いアイコンの絵（自分の Google の写真、無ければ Google の G。どちらも ~/.cache/mailbridge/ に置く）
+  POST /command   ウィジェット → 「開く」「受信トレイ（ラベル）」「新規作成」はブラウザの Gmail で開く。ToDo の完了・追加・読み直し、既読にする
+  GET  /tasks     ToDo のウィジェット → 読む（alive＝Google ToDo から STALE 秒以内に読めたか）
 
-ToDo は Google（Tasks API）から 1 分ごとに直に読む（mailbridge_google.py。許可は mailbridge-google login）。
-許可が無い・読めないまま GOOGLE_STALE 秒たったときだけ、アドオンの POST /tasks を使う。
-メールも同じ（Gmail API・本文は読まない権限）。新着の通知はここで出し、開く・新規作成は標準のブラウザの Gmail。
-アドオンは POST /state の答えの direct が true の間、新着の通知を出さない。
+メール（Gmail API・本文は読まない権限）と ToDo（Tasks API）は Google から 1 分ごとに直に読む
+（mailbridge_google.py。許可はウィジェットの入力欄か mailbridge-google login）。新着の通知はここで出す。
 
   GET  /calendar        カレンダーのウィジェット → 予定・通知の設定・ウィジェットへの依頼（読んだら消える）
   GET  /calendars       登録したカレンダー（名前だけ。URL は返さない）
@@ -29,6 +25,7 @@ ToDo は Google（Tasks API）から 1 分ごとに直に読む（mailbridge_goo
 どの口もヘッダー X-Mailbridge-Token（~/.config/mailbridge/token）が要る。
 ブラウザのページから 127.0.0.1 を叩かれても、独自ヘッダーは事前確認で止まり、答えも返さない。
 """
+import base64
 import html
 import json
 import os
@@ -39,6 +36,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -65,7 +63,12 @@ CAL_MONTHS_AHEAD = 3
 REFRESH = 600
 PALETTE = ["#FF2968", "#FF7537", "#9FC6E7", "#34C759", "#AF52DE", "#FFCC00", "#5AC8FA"]
 LEVELS = {"notify", "show", "hide"}
-COMMAND_TYPES = {"open", "inbox", "compose", "task-complete", "task-add", "task-sync"}
+AVATAR_DIR = os.path.expanduser("~/.cache/mailbridge")
+PHOTO_FILE = os.path.join(AVATAR_DIR, "avatar")          # 自分の Google の写真
+GOOGLE_G_FILE = os.path.join(AVATAR_DIR, "google-g.png")  # 写真が無いときの G。リポジトリには入れず、Google が配っているものを初回に取る
+# 2026-12-03 に curl で確かめた（128×128 の PNG・G のロゴ）
+GOOGLE_G_URL = "https://www.gstatic.com/images/branding/googleg/1x/googleg_standard_color_128dp.png"
+IMAGE_MAX = 1_000_000
 
 
 def load_token() -> str:
@@ -97,7 +100,6 @@ def save_json(path: str, data: dict) -> None:
 
 state = load_json(STATE_FILE, {"unread": 0, "account": "", "messages": [], "updated": None})
 tasks = load_json(TASKS_FILE, {"lists": [], "tasks": [], "updated": None})
-commands: list[dict] = []
 calendar = {"calendars": [], "events": [], "errors": [], "updated": None}
 actions: list[dict] = []
 
@@ -112,9 +114,7 @@ def load_prefs() -> dict:
 
 
 prefs = load_prefs()
-last_seen = 0.0
-# alive はその口のデータが届いた時刻で決める。アドオンは 60 秒ごとに送るので、2 回続けて来なければ古い扱い。
-# （以前は /commands の問い合わせでも alive になり、メールだけ止まっても気づけなかった）
+# alive は Google から読めた時刻（updated）で決める。1 分ごとに読むので、2 回続けて読めなければ古い扱い
 STALE = 150
 
 
@@ -231,6 +231,8 @@ google = Tasks()
 google_ok = 0.0  # 最後に Google から読めた時刻
 google_lists: set[str] = set()
 google_commands: list[dict] = []
+avatar_tried = 0.0  # 最後に写真を取りにいった時刻
+AVATAR_EVERY = 86400
 google_wake = threading.Event()
 GOOGLE_EVERY = 60
 GOOGLE_RETRY = 300  # 読めないとき。保管庫が閉じていても、毎分は聞かない
@@ -268,10 +270,12 @@ def google_failed(name: str, text: str) -> None:
 
 
 def setup_done(name: str) -> None:
+    global avatar_tried
     api, event = {"tasks": (google, google_wake), "mail": (mail, mail_wake), "calendar": (gcal, wake)}[name]
     api.client, api.access, api.until = None, "", 0.0
     if name == "mail":
         mail.cache, mail.account = {}, ""
+        avatar_tried = 0.0  # 許可を広げ直したら、すぐ写真を取りにいく
     event.set()
 
 
@@ -280,12 +284,34 @@ GMAIL = "https://mail.google.com/mail/u/0/"
 BROWSER = os.path.expanduser("~/.local/bin/browser-open")
 
 
-def google_active() -> bool:
-    return time.time() - google_ok < GOOGLE_STALE
-
-
 def mail_active() -> bool:
     return time.time() - mail_ok < GOOGLE_STALE
+
+
+# Gmail の画面の場所。ラベルの見え方を出しているウィジェットは、同じラベルを開く
+GMAIL_VIEWS = {"INBOX": "#inbox", "IMPORTANT": "#imp", "STARRED": "#starred"}
+GMAIL_SEARCH = {"INBOX": "in:inbox", "IMPORTANT": "is:important", "STARRED": "is:starred"}
+LABEL_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def gmail_fragment(label: str = "INBOX", unread: bool = False, name: str = "") -> str:
+    """label: Gmail のラベルの番号、name: 自分のラベルの名前（「親/子」も）。名前が分からない自分のラベルは受信トレイ"""
+    if label not in GMAIL_VIEWS and not name:
+        label = "INBOX"
+    if not unread:
+        return GMAIL_VIEWS.get(label) or "#label/" + urllib.parse.quote_plus(name)
+    # 検索の label: は、名前の空白と / を - にした形（Gmail が自分で検索欄に出す形）
+    cond_ = GMAIL_SEARCH.get(label) or "label:" + re.sub(r"[\s/]+", "-", name)
+    return "#search/" + urllib.parse.quote_plus("is:unread " + cond_)
+
+
+def label_name(label: str, given: str) -> str:
+    """自分のラベルの名前。Gmail から読んだ一覧にあればそれ、無ければウィジェットの設定にある名前"""
+    with cond:
+        for l in labels:
+            if l["id"] == label:
+                return l["name"]
+    return given[:200]
 
 
 def open_gmail(fragment: str) -> None:
@@ -304,6 +330,94 @@ def notify_mail(m: dict) -> None:
         return
     if out == "open":
         open_gmail("#all/" + m["id"])
+
+
+def picture_url_ok(url: str) -> bool:
+    """写真は Google の画像の置き場（https・*.googleusercontent.com）からだけ受け取る"""
+    try:
+        u = urllib.parse.urlsplit(url)
+        port = u.port
+    except ValueError:
+        return False
+    host = u.hostname or ""
+    return u.scheme == "https" and host.endswith(".googleusercontent.com") and port is None and not u.username and not u.password
+
+
+def image_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # 確かめた場所のほかへは行かない
+        return None
+
+
+def download(url: str, allowed) -> bytes:
+    """画像を取る。行き先が allowed で通らない・画像でない・大きすぎるときは ValueError。Google の鍵は付けない"""
+    if not allowed(url):
+        raise ValueError("url")
+    opener = urllib.request.build_opener(NoRedirect)
+    with opener.open(urllib.request.Request(url, headers={"User-Agent": "mailbridge"}), timeout=20) as r:
+        data = r.read(IMAGE_MAX + 1)
+    if len(data) > IMAGE_MAX or not image_type(data):
+        raise ValueError("not an image")
+    return data
+
+
+def save_bytes(path: str, data: bytes) -> None:
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def refresh_avatar() -> None:
+    """自分の写真を 1 日 1 回取り直す。写真を読む許可が無ければ消して G にする（読めなかっただけなら前の写真のまま）"""
+    global avatar_tried
+    if time.time() - avatar_tried < AVATAR_EVERY:
+        return
+    avatar_tried = time.time()
+    try:
+        url = mail.picture()
+        if url:
+            save_bytes(PHOTO_FILE, download(url, picture_url_ok))
+        elif os.path.exists(PHOTO_FILE):
+            os.remove(PHOTO_FILE)
+    except Exception as e:
+        avatar_tried = time.time() - AVATAR_EVERY + 600  # 10 分後にもう一度
+        print(f"avatar: {e if isinstance(e, (GoogleError, ValueError)) else type(e).__name__}", flush=True)
+
+
+def google_g_loop() -> None:
+    """G のアイコンが無ければ取ってくる。取れなければ 1 時間ごとに試す（その間ウィジェットはメールの絵）"""
+    while not os.path.exists(GOOGLE_G_FILE):
+        try:
+            save_bytes(GOOGLE_G_FILE, download(GOOGLE_G_URL, lambda u: u == GOOGLE_G_URL))
+        except Exception as e:
+            print(f"google icon: {e if isinstance(e, ValueError) else type(e).__name__}", flush=True)
+            time.sleep(3600)
+
+
+def avatar() -> dict:
+    """写真、無ければ G。どちらも無ければ kind: none（ウィジェットはメールの絵）"""
+    for kind, path in (("photo", PHOTO_FILE), ("google", GOOGLE_G_FILE)):
+        try:
+            with open(path, "rb") as f:
+                data = f.read(IMAGE_MAX + 1)
+        except OSError:
+            continue
+        if len(data) <= IMAGE_MAX and image_type(data):
+            return {"kind": kind, "type": image_type(data), "data": base64.b64encode(data).decode()}
+    return {"kind": "none"}
 
 
 def mark_read_locally(ids: set) -> None:
@@ -362,6 +476,7 @@ def mail_loop() -> None:
                 threading.Thread(target=notify_mail, args=(m,), daemon=True).start()
             collect_views(d)
             google_worked("mail")
+            refresh_avatar()
             if error:
                 print("gmail: ok", flush=True)
             error = ""
@@ -410,7 +525,7 @@ def google_loop() -> None:
             if text != error:
                 print(f"google: {text}", flush=True)
             google_failed("tasks", text)
-            error, wait = text, GOOGLE_RETRY if not google_active() else GOOGLE_EVERY
+            error, wait = text, GOOGLE_RETRY if time.time() - google_ok >= GOOGLE_STALE else GOOGLE_EVERY
         google_wake.wait(wait)
         google_wake.clear()
 
@@ -440,7 +555,6 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(403)
 
     def do_GET(self):
-        global last_seen
         if not self.authorized():
             return self.reply(401)
         path, _, query = self.path.partition("?")
@@ -476,7 +590,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/google":
             out = {n: {"state": google_state[n], "setup": setups[n].status()} for n in google_state}
             out["mail"]["canModify"] = mail.can_modify()
+            out["mail"]["canProfile"] = mail.can_profile()
             return self.reply(200, out)
+        if self.path == "/avatar":
+            return self.reply(200, avatar())
         if self.path == "/calendar":
             with cond:
                 out = {**calendar, "prefs": prefs, "actions": actions[:], "alive": calendar["updated"] is not None}
@@ -487,39 +604,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, prefs)
         if self.path == "/calendars":
             return self.reply(200, [{"id": c["id"], "name": c["name"], "google": google_state["calendar"] == "ok"} for c in (calendar["calendars"] if google_state["calendar"] == "ok" else store.names())])
-        if self.path == "/commands":
-            with cond:
-                last_seen = time.time()
-                if not commands:
-                    cond.wait(timeout=25)
-                out = commands[:]
-                commands.clear()
-                last_seen = time.time()
-            return self.reply(200, out)
         self.reply(404)
 
     def do_POST(self):
-        global state, last_seen, prefs, tasks
+        global prefs
         if not self.authorized():
             return self.reply(401)
         try:
             data = self.body()
         except ValueError:
             return self.reply(400)
-        if self.path == "/state":
-            with cond:
-                if mail_active():
-                    last_seen = time.time()
-                    return self.reply(200, {"direct": True})
-                state = {
-                    "unread": int(data.get("unread", 0)),
-                    "account": str(data.get("account", ""))[:200],
-                    "messages": list(data.get("messages", []))[:50],
-                    "updated": time.time(),
-                }
-                last_seen = time.time()
-                save_json(STATE_FILE, state)
-            return self.reply(200)
         if self.path == "/calendar/prefs":
             levels = {str(k): v for k, v in dict(data.get("levels", {})).items() if v in LEVELS}
             with cond:
@@ -528,19 +622,6 @@ class Handler(BaseHTTPRequestHandler):
                 with open(tmp, "w") as f:
                     json.dump(prefs, f, ensure_ascii=False)
                 os.replace(tmp, PREFS_FILE)
-            return self.reply(200)
-        if self.path == "/tasks":
-            with cond:
-                if google_active():  # 直結が動いている間は、アドオンの分は使わない
-                    last_seen = time.time()
-                    return self.reply(200)
-                tasks = {
-                    "lists": list(data.get("lists", []))[:50],
-                    "tasks": list(data.get("tasks", []))[:1000],
-                    "updated": time.time(),
-                }
-                last_seen = time.time()
-                save_json(TASKS_FILE, tasks)
             return self.reply(200)
         if self.path == "/calendars":
             url = str(data.get("url", "")).strip()
@@ -606,29 +687,34 @@ class Handler(BaseHTTPRequestHandler):
             mail_wake.set()
             return self.reply(200, {"ok": True})
         if self.path == "/command":
-            if data.get("type") not in COMMAND_TYPES:
-                return self.reply(400)
-            # Gmail の id（16 進の文字列）か、直結が動いている間の受信箱・新規作成は、ブラウザの Gmail で開く
-            if data["type"] == "open" and re.fullmatch(r"[0-9a-f]{8,32}", str(data.get("id"))) and isinstance(data.get("id"), str):
+            kind = data.get("type")
+            # メールはいつもブラウザの Gmail で開く
+            if kind == "open":
+                if not (isinstance(data.get("id"), str) and re.fullmatch(r"[0-9a-f]{8,32}", data["id"])):
+                    return self.reply(400)
                 open_gmail("#all/" + data["id"])
                 return self.reply(200)
-            if data["type"] in ("inbox", "compose") and mail_active():
-                open_gmail("#inbox" if data["type"] == "inbox" else "#inbox?compose=new")
+            if kind == "inbox":
+                label = str(data.get("label") or "INBOX")
+                if not LABEL_ID.fullmatch(label):
+                    return self.reply(400)
+                open_gmail(gmail_fragment(label, data.get("unread") is True, label_name(label, str(data.get("labelName") or ""))))
                 return self.reply(200)
-            with cond:
-                cmd = {"type": data["type"], "id": data.get("id")}
-                if data["type"].startswith("task-"):
-                    cmd.update({k: str(data.get(k, ""))[:500] for k in ("listId", "title", "due")})
-                if cmd["type"] == "task-sync":
-                    google_wake.set()
-                if cmd.get("listId") in google_lists:
+            if kind == "compose":
+                open_gmail("#inbox?compose=new")
+                return self.reply(200)
+            if kind == "task-sync":
+                google_wake.set()
+                return self.reply(200)
+            if kind in ("task-complete", "task-add"):
+                cmd = {"type": kind, "id": str(data.get("id", ""))[:500], **{k: str(data.get(k, ""))[:500] for k in ("listId", "title", "due")}}
+                with cond:
+                    if cmd["listId"] not in google_lists | {l["id"] for l in tasks["lists"]}:
+                        return self.reply(400)
                     google_commands.append(cmd)
-                    google_wake.set()
-                elif cmd["type"] != "task-sync" or not google_active():
-                    commands.append(cmd)
-                    del commands[:-20]
-                    cond.notify_all()
-            return self.reply(200)
+                google_wake.set()
+                return self.reply(200)
+            return self.reply(400)
         self.reply(404)
 
 
@@ -637,4 +723,5 @@ if __name__ == "__main__":
     threading.Thread(target=alarm_loop, daemon=True).start()
     threading.Thread(target=google_loop, daemon=True).start()
     threading.Thread(target=mail_loop, daemon=True).start()
+    threading.Thread(target=google_g_loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

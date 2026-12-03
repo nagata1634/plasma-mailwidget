@@ -80,7 +80,7 @@ class Setup:
         threading.Thread(target=self._wait, args=(srv, run), daemon=True).start()
         challenge = base64.urlsafe_b64encode(hashlib.sha256(run["verifier"].encode()).digest()).rstrip(b"=").decode()
         return AUTH + "?" + urllib.parse.urlencode({
-            "client_id": client_id, "redirect_uri": run["redirect"], "response_type": "code", "scope": g.SCOPES[self.service], "state": run["state"],
+            "client_id": client_id, "redirect_uri": run["redirect"], "response_type": "code", "scope": g.scope(self.service), "state": run["state"],
             "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"})
 
     def _wait(self, srv, run):

@@ -1,4 +1,4 @@
-"""Google（ToDo・Gmail）との直結。OAuth のプロジェクトは ToDo とメールで別。鍵と許可は Secret Service（KDE では KWallet）にだけ置く。消す操作は持たない。"""
+"""Google（ToDo・Gmail・カレンダー）との直結。OAuth のプロジェクトは ToDo とメールで別。鍵と許可は Secret Service（KDE では KWallet）にだけ置く。消す操作は持たない。"""
 import email.utils
 import json
 import subprocess
@@ -12,7 +12,18 @@ SCOPES = {"google-tasks": "https://www.googleapis.com/auth/tasks", "google-mail"
           "google-calendar": "https://www.googleapis.com/auth/calendar.readonly"}
 # メールは既読にするため gmail.modify（2026-12-02 本人）。作りとして読むのは差出人・件名・日時だけ、変えるのは「未読」を外すことだけ。
 # 本文を読む・ごみ箱へ移す・消す処理は持たない
+PROFILE = "https://www.googleapis.com/auth/userinfo.profile"
+# 求めるけれど、無くても動く許可。メールは丸いアイコンに自分の写真を出すため（2026-12-03 本人）。
+# 前の鍵には付いていないので、無いときは Google の G を出し、「もう少し許可する」で足してもらう
+EXTRA = {"google-mail": [PROFILE]}
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+# https://accounts.google.com/.well-known/openid-configuration の userinfo_endpoint（2026-12-03 に確かめた）
+USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+
+def scope(service: str) -> str:
+    """許可の画面で求める範囲（空白区切り）"""
+    return " ".join([SCOPES[service], *EXTRA.get(service, [])])
 
 
 class GoogleError(Exception):
@@ -80,7 +91,10 @@ class Api:
         return self.access
 
     def call(self, method: str, path: str, body=None) -> dict:
-        req = urllib.request.Request(self.api + path, None if body is None else json.dumps(body).encode(), method=method)
+        return self.call_url(method, self.api + path, body)
+
+    def call_url(self, method: str, url: str, body=None) -> dict:
+        req = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), method=method)
         req.add_header("Authorization", "Bearer " + self.token())
         if body is not None:
             req.add_header("Content-Type", "application/json")
@@ -155,6 +169,17 @@ class Mail(Api):
     def can_modify(self) -> bool:
         """前の許可（読むだけ）のままなら False。既読にするには許可を広げ直す"""
         return SCOPES[self.service] in self.granted.split()
+
+    def can_profile(self) -> bool:
+        """前の鍵には写真を読む許可が無い。そのときは G のアイコンにする"""
+        return PROFILE in self.granted.split()
+
+    def picture(self) -> str:
+        """自分のプロフィール写真の URL（許可が無ければ ""）。名前やメールアドレスは使わない"""
+        self.token()
+        if not self.can_profile():
+            return ""
+        return str(self.call_url("GET", USERINFO_URL).get("picture") or "")
 
     def mark_read(self, ids: list[str]) -> None:
         """「未読」のラベルを外すだけ（ほかは変えない）"""

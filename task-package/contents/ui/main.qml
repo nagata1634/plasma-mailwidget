@@ -8,7 +8,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
 // Task Widget: open tasks grouped by due date; tick to complete, + to add.
-// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819): Google Tasks directly, or a background Thunderbird.
+// Data comes from the Mail Widget's helper (mailbridge, 127.0.0.1:47819), which reads Google Tasks directly.
 PlasmoidItem {
     id: root
 
@@ -18,7 +18,7 @@ PlasmoidItem {
     property var tasks: []
     property bool alive: false
     property var now: new Date()
-    property var doneIds: ({}) // ticked here, waiting for Thunderbird to confirm
+    property var doneIds: ({}) // ticked here, waiting for Google to confirm
 
     // Google key state from the helper (null with an older helper): asked only while there is no fresh data
     property var google: null
@@ -100,7 +100,7 @@ PlasmoidItem {
             root.tasks = s.tasks || [];
             root.alive = !!s.alive;
             root.refreshGoogle();
-            // forget ticks Thunderbird has taken in
+            // forget ticks Google has taken in
             const keep = {};
             for (const t of root.tasks) if (root.doneIds[t.id]) keep[t.id] = true;
             root.doneIds = keep;
@@ -118,7 +118,7 @@ PlasmoidItem {
         request("POST", "/command", { type: "task-add", listId: listId, title: title.trim(), due: due });
     }
 
-    /** ask Thunderbird to fetch from Google now (the add-on does it at most once per 30 s) */
+    /** ask the helper to read Google Tasks now */
     function sync() {
         if (token) request("POST", "/command", { type: "task-sync" });
     }
