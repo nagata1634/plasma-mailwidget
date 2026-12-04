@@ -11,6 +11,7 @@ Rectangle {
     signal markRead()
 
     radius: Kirigami.Units.cornerRadius * 2
+    clip: true   // 何があっても文字をカードの外へ出さない
     color: hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.15) : Kirigami.Theme.backgroundColor
     Kirigami.Theme.colorSet: Kirigami.Theme.View
     Kirigami.Theme.inherit: false
@@ -39,6 +40,9 @@ Rectangle {
         }
         ColumnLayout {
             Layout.fillWidth: true
+            // 長い件名の幅で広がらないように（広がると右へはみ出し、… で切れない。2026-12-04）
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             spacing: 0
             PlasmaComponents.Label {
                 Layout.fillWidth: true
