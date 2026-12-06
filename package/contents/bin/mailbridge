@@ -194,10 +194,13 @@ def notify(event: dict) -> None:
         out = subprocess.run(
             ["notify-send", "--app-name=Calendar", "--icon=view-calendar", "--action=open=開く", "--wait", event["title"] or "（件名なし）", body],
             capture_output=True, text=True, timeout=3600,
-        ).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"notify mail: {type(e).__name__}", flush=True)
         return
-    if out == "open":
+    if out.returncode != 0:
+        print(f"notify mail: notify-send {out.returncode} {out.stderr.strip()[:200]}", flush=True)
+    if out.stdout.strip() == "open":
         with cond:
             actions.append({"type": "calendar-open", "date": event["start"][:10] if event["allDay"] else datetime.fromisoformat(event["start"]).astimezone(LOCAL).strftime("%Y-%m-%d")})
             del actions[:-10]
@@ -325,10 +328,13 @@ def notify_mail(m: dict) -> None:
         out = subprocess.run(
             ["notify-send", "--app-name=Mail", "--icon=mail-unread-new", "--action=open=開く", "--wait", "--", m["from"] or "?", html.escape(m["subject"] or "（件名なし）")],
             capture_output=True, text=True, timeout=3600,
-        ).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"notify mail: {type(e).__name__}", flush=True)
         return
-    if out == "open":
+    if out.returncode != 0:
+        print(f"notify mail: notify-send {out.returncode} {out.stderr.strip()[:200]}", flush=True)
+    if out.stdout.strip() == "open":
         open_gmail("#all/" + m["id"])
 
 
@@ -458,21 +464,42 @@ def collect_views(inbox: dict) -> None:
         pass
 
 
+def new_mail(messages: list, known, floor: str) -> list:
+    """通知するメール: 前回の一覧に無かった未読のうち、前回の枠の一番古い日付以降のもの。
+    Gmail の日付（internalDate）は届いた順と前後することがあるので、「一番新しい日付より後」では比べない
+    （14:27 のメールの後に届いた 14:20 のメールが黙って捨てられていた、2026-12-06）。
+    枠より古いメールは、誰かをアーカイブして下から繰り上がってきただけなので知らせない。初回（known が None）は何も知らせない"""
+    if known is None:
+        return []
+    fresh = [m for m in messages if m["id"] not in known and not m["read"]]
+    picked = [m for m in fresh if m["date"] >= floor][:5]   # 一度に知らせるのは 5 通まで
+    if fresh:
+        print(f"gmail: new unread {len(fresh)}, notify {len(picked)}", flush=True)
+    return picked
+
+
+def window_floor(messages: list) -> str:
+    """一覧が枠（Mail.KEEP 件）いっぱいなら、その一番古い日付。いっぱいでなければ全部が届いた物なので空"""
+    if len(messages) < Mail.KEEP:
+        return ""
+    return min(m["date"] for m in messages)
+
+
 def mail_loop() -> None:
     global state, mail_ok
-    error, known, newest = "", None, ""
+    error, known, floor = "", None, ""
     while True:
         wait = GOOGLE_EVERY
         try:
             d = mail.collect()
-            fresh_mail = [] if known is None else [m for m in d["messages"] if m["id"] not in known and not m["read"] and m["date"] > newest]
+            fresh_mail = new_mail(d["messages"], known, floor)
             known = {m["id"] for m in d["messages"]}
-            newest = max([newest, *(m["date"] for m in d["messages"])])
+            floor = window_floor(d["messages"])
             with cond:
                 state = {**d, "updated": time.time()}
                 mail_ok = time.time()
                 save_json(STATE_FILE, state)
-            for m in fresh_mail[:5]:
+            for m in fresh_mail:
                 threading.Thread(target=notify_mail, args=(m,), daemon=True).start()
             collect_views(d)
             google_worked("mail")
