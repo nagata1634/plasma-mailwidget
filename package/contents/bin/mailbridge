@@ -195,7 +195,7 @@ def notify(event: dict) -> None:
     print(f"calendar: notify {event['title'] or '（件名なし）'} {when}", flush=True)
     try:
         out = subprocess.run(
-            ["notify-send", "--app-name=Calendar", "--icon=view-calendar", "--action=open=開く", "--wait", event["title"] or "（件名なし）", body],
+            ["notify-send", "--app-name=Calendar", "--icon=view-calendar", "--hint=string:desktop-entry:mailbridge-calendar", "--action=open=開く", "--wait", event["title"] or "（件名なし）", body],
             capture_output=True, text=True, timeout=3600,
         )
     except subprocess.TimeoutExpired:
@@ -331,7 +331,7 @@ def open_gmail(fragment: str) -> None:
 def notify_mail(m: dict) -> None:
     try:
         out = subprocess.run(
-            ["notify-send", "--app-name=Mail", "--icon=mail-unread-new", "--action=open=開く", "--wait", "--", m["from"] or "?", html.escape(m["subject"] or "（件名なし）")],
+            ["notify-send", "--app-name=Mail", "--icon=mail-unread-new", "--hint=string:desktop-entry:mailbridge-mail", "--action=open=開く", "--wait", "--", m["from"] or "?", html.escape(m["subject"] or "（件名なし）")],
             capture_output=True, text=True, timeout=3600,
         )
     except (OSError, subprocess.TimeoutExpired) as e:

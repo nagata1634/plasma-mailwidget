@@ -71,5 +71,14 @@ with contextlib.redirect_stdout(out):
     m.notify(clock_events[0])
 check("失敗はカレンダーの失敗として記録", "notify calendar" in out.getvalue(), out.getvalue())
 
+# 6. 通知にアプリの印（desktop-entry）が付く。無いと KDE の「その他のアプリケーション」扱いで履歴（ベル）に残らない
+argvs = []
+m.subprocess.run = lambda argv, **k: (argvs.append(argv), types.SimpleNamespace(stdout="", returncode=0, stderr=""))[1]
+with contextlib.redirect_stdout(io.StringIO()):
+    m.notify(ev("f", "cal1", [30]))
+check("カレンダーの通知に印が付く", any("desktop-entry:mailbridge-calendar" in x for x in argvs[0]), argvs)
+desk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../package/contents/applications")
+check("印の .desktop がある", all(os.path.exists(os.path.join(desk, f"mailbridge-{n}.desktop")) for n in ("mail", "calendar")), desk)
+
 print("\n失敗:", FAILS if FAILS else "なし")
 sys.exit(1 if FAILS else 0)

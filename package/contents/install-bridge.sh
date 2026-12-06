@@ -62,6 +62,10 @@ install -m 0755 "$HERE/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-googl
 install -m 0644 "$HERE/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_setup.py"
 install -m 0644 "$HERE/bin/mailbridge_store.py" "$HOME/.local/bin/mailbridge_store.py"
 install -m 0644 "$HERE/systemd/mailbridge.service" "$UNITS/mailbridge.service"
+# 通知に「どのアプリか」の印を付けるための .desktop（無いと「その他のアプリケーション」扱いで履歴に残らない）
+mkdir -p "$HOME/.local/share/applications"
+install -m 0644 "$HERE/applications/mailbridge-mail.desktop" "$HOME/.local/share/applications/mailbridge-mail.desktop"
+install -m 0644 "$HERE/applications/mailbridge-calendar.desktop" "$HOME/.local/share/applications/mailbridge-calendar.desktop"
 systemctl --user daemon-reload
 systemctl --user enable mailbridge.service && systemctl --user restart mailbridge.service
 for _ in 1 2 3 4 5; do [ -s "$HOME/.config/mailbridge/token" ] && break; sleep 1; done

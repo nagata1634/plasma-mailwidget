@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Gives the new-mail notifications an application of their own, so that Plasma keeps them in the
+# notification history and lists them separately in System Settings > Notifications
+# (a bare notify-send counts as "Other Applications", which is kept out of the history).
+Type=Application
+Name=Mail widget
+Name[ja]=メール（ウィジェット）
+Comment=New mail notifications from the Mail widget
+Comment[ja]=メールのウィジェットの新着の通知
+Icon=mail-unread-new
+Exec=true
+NoDisplay=true
