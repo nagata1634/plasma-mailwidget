@@ -32,7 +32,7 @@ Gmail・Google ToDo・Google カレンダーは中継が直接読みます（Gma
 - 公開していないプロジェクト（テスト中）だと、許可が 7 日で切れることがあります
 
 ## 試験
-`python3 tests/test_setup.py`・`python3 tests/test_bridge.py`・`python3 tests/test_notify.py`・`python3 tests/test_calendar.py`・`bash tests/test_install.sh`（本物の Google・鍵・設定には触りません）、`qmltestrunner-qt6 -input tests/tst_setup.qml`
+`python3 tests/test_setup.py`・`python3 tests/test_bridge.py`・`python3 tests/test_notify.py`・`python3 tests/test_alarm.py`・`python3 tests/test_calendar.py`・`bash tests/test_install.sh`（本物の Google・鍵・設定には触りません）、`qmltestrunner-qt6 -input tests/tst_setup.qml`
 
 ## 許諾
 MIT。

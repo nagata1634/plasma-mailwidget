@@ -190,16 +190,21 @@ def notify(event: dict) -> None:
     else:
         when = datetime.fromisoformat(event["start"]).astimezone(LOCAL).strftime("%H:%M")
     body = "  ".join(x for x in (when, event.get("location", "")) if x)
+    # 出したことを journal に残す（出たかどうかを後から確かめられるように。2026-12-06 まで記録が無く、
+    # 一度も出ていないのか分からなかった）
+    print(f"calendar: notify {event['title'] or '（件名なし）'} {when}", flush=True)
     try:
         out = subprocess.run(
             ["notify-send", "--app-name=Calendar", "--icon=view-calendar", "--action=open=開く", "--wait", event["title"] or "（件名なし）", body],
             capture_output=True, text=True, timeout=3600,
         )
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"notify mail: {type(e).__name__}", flush=True)
+    except subprocess.TimeoutExpired:
+        return   # 「開く」を押されずに 1 時間たっただけ（失敗ではない）
+    except OSError as e:
+        print(f"notify calendar: {type(e).__name__}", flush=True)
         return
     if out.returncode != 0:
-        print(f"notify mail: notify-send {out.returncode} {out.stderr.strip()[:200]}", flush=True)
+        print(f"notify calendar: notify-send {out.returncode} {out.stderr.strip()[:200]}", flush=True)
     if out.stdout.strip() == "open":
         with cond:
             actions.append({"type": "calendar-open", "date": event["start"][:10] if event["allDay"] else datetime.fromisoformat(event["start"]).astimezone(LOCAL).strftime("%Y-%m-%d")})
