@@ -12,6 +12,7 @@ KCM.SimpleKCM {
     property string cfg_label
     property string cfg_labelName
     property alias cfg_unreadOnly: unreadOnly.checked
+    property alias cfg_notify: notify.currentIndex
     property string cfg_labelChoices
     readonly property var choices: {
         let list = [];
@@ -88,6 +89,11 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             id: unreadOnly
             text: i18n("Unread only")
+        }
+        QQC2.ComboBox {
+            id: notify
+            Kirigami.FormData.label: i18n("Notify about new mail:")
+            model: [i18n("Automatic (only for the whole inbox)"), i18n("Notify"), i18n("Do not notify")]
         }
         QQC2.Label {
             text: i18n("Labels appear here after Gmail is connected. The round icon and the count open the same label in Gmail.")

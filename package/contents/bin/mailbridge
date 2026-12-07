@@ -3,6 +3,8 @@
 
   GET  /state     メールのウィジェット → 受信トレイの状態（未読の数・新しい順のメール。alive＝Gmail から STALE 秒以内に読めたか）
   GET  /state?label=<Gmail のラベル番号>&unread=1  ラベル・未読だけの見え方（10 分頼まれなければやめる）
+       &notify=1|0 を付けると、その見え方の新着を通知するかも伝える（「通知する」のウィジェットが見ている分だけ知らせる。
+       notify= を言うウィジェットが無ければ受信トレイ全体で知らせる）
   GET  /labels    選べるラベル（受信トレイ・スター付き・重要・自分のラベル）
   GET  /avatar    丸いアイコンの絵（自分の Google の写真、無ければ Google の G。どちらも ~/.cache/mailbridge/ に置く）
   POST /command   ウィジェット → 「開く」「受信トレイ（ラベル）」「新規作成」はブラウザの Gmail で開く。ToDo の完了・追加・読み直し、既読にする
@@ -253,6 +255,14 @@ mail_wake = threading.Event()
 views: dict[str, dict] = {}   # "ラベル|0or1" → {"label", "unread", "asked", "state"}
 VIEW_FORGET = 600
 labels: list[dict] = []
+# 通知するかはウィジェットごとに決める（2026-12-07。迷惑のラベルを見るウィジェットは知らせなくてよい）。
+# ウィジェットは GET /state?…&notify=1|0 で毎回伝える。"ラベル|0or1" → 最後に「通知する」と言われた時刻。
+# notify= を言うウィジェットが 10 分いなければ（古いウィジェットだけ）、前と同じく受信トレイ全体で知らせる
+notify_wants: dict[str, float] = {}
+notify_said = 0.0
+NOTIFY_FORGET = 300   # 「通知する」と言われなくなって 5 分で止める
+NOTIFY_OFF_GRACE = 30 # 「しない」と言われたら、30 秒「する」が来ていなければすぐ止める（同じ見え方を 2 つで見ているとき用）
+notified: list[str] = []   # 知らせたメールの id（全メールと重要の両方で新着でも 1 回だけ）
 gcal = Calendar()
 gcal_ok, gcal_error = 0.0, ""
 GCAL_STALE = 3600
@@ -334,7 +344,9 @@ def notify_mail(m: dict) -> None:
             ["notify-send", "--app-name=Mail", "--icon=mail-unread-new", "--hint=string:desktop-entry:mailbridge-mail", "--action=open=開く", "--wait", "--", m["from"] or "?", html.escape(m["subject"] or "（件名なし）")],
             capture_output=True, text=True, timeout=3600,
         )
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired:
+        return   # 「開く」を押されずに 1 時間たっただけ（失敗ではない）
+    except OSError as e:
         print(f"notify mail: {type(e).__name__}", flush=True)
         return
     if out.returncode != 0:
@@ -444,8 +456,49 @@ def mark_read_locally(ids: set) -> None:
                 st["messages"] = [m for m in st["messages"] if m["id"] not in ids]
 
 
-def collect_views(inbox: dict) -> None:
-    """頼まれている見え方を読む。1 つ読めなくても、ほかは続ける"""
+def want_notify(key: str, on: bool) -> None:
+    """ウィジェットの「通知する／しない」を覚える（cond を持って呼ぶ）"""
+    global notify_said
+    now = time.time()
+    notify_said = now
+    if on:
+        notify_wants[key] = now
+    elif now - notify_wants.get(key, 0) > NOTIFY_OFF_GRACE:
+        notify_wants.pop(key, None)
+
+
+def notify_keys() -> set:
+    """いま新着を知らせる見え方"""
+    now = time.time()
+    with cond:
+        if now - notify_said >= VIEW_FORGET:
+            return {"INBOX|0"}
+        return {k for k, t in notify_wants.items() if now - t < NOTIFY_FORGET}
+
+
+def pick_notify(news: dict) -> list:
+    """news: 見え方 → 新着のメール。知らせる見え方の分を、同じメールは 1 回だけ、一度に 5 通まで"""
+    keys = notify_keys()
+    out, seen = [], set(notified)
+    for key, ms in news.items():
+        if key not in keys:
+            continue
+        for m in ms:
+            if m["id"] not in seen:
+                seen.add(m["id"])
+                out.append(m)
+    out = out[:5]
+    found = {k: len(v) for k, v in news.items() if v}
+    if found:
+        print(f"gmail: new unread {found}, notify {len(out)} (notify on: {sorted(keys)})", flush=True)
+    notified.extend(m["id"] for m in out)
+    del notified[:-500]
+    return out
+
+
+def collect_views(inbox: dict) -> dict:
+    """頼まれている見え方を読む。1 つ読めなくても、ほかは続ける。見え方ごとの新着を返す"""
+    news = {}
     global labels
     keep = {m["id"] for m in inbox["messages"]}
     with cond:
@@ -455,6 +508,9 @@ def collect_views(inbox: dict) -> None:
     for v in wanted:
         try:
             got = mail.collect(v["label"], v["unread"])
+            news[f"{v['label']}|{int(v['unread'])}"] = new_mail(got["messages"], v.get("known"), v.get("floor", ""))
+            v["known"] = {m["id"] for m in got["messages"]}
+            v["floor"] = window_floor(got["messages"])
             with cond:
                 v["state"] = {**got, "updated": time.time(), "unreadOnly": v["unread"]}
         except Exception as e:
@@ -467,6 +523,7 @@ def collect_views(inbox: dict) -> None:
             labels = found
     except Exception:
         pass
+    return news
 
 
 def new_mail(messages: list, known, floor: str) -> list:
@@ -477,10 +534,7 @@ def new_mail(messages: list, known, floor: str) -> list:
     if known is None:
         return []
     fresh = [m for m in messages if m["id"] not in known and not m["read"]]
-    picked = [m for m in fresh if m["date"] >= floor][:5]   # 一度に知らせるのは 5 通まで
-    if fresh:
-        print(f"gmail: new unread {len(fresh)}, notify {len(picked)}", flush=True)
-    return picked
+    return [m for m in fresh if m["date"] >= floor][:5]   # 一度に知らせるのは 5 通まで
 
 
 def window_floor(messages: list) -> str:
@@ -504,9 +558,9 @@ def mail_loop() -> None:
                 state = {**d, "updated": time.time()}
                 mail_ok = time.time()
                 save_json(STATE_FILE, state)
-            for m in fresh_mail:
+            news = {"INBOX|0": fresh_mail, **collect_views(d)}
+            for m in pick_notify(news):
                 threading.Thread(target=notify_mail, args=(m,), daemon=True).start()
-            collect_views(d)
             google_worked("mail")
             refresh_avatar()
             if error:
@@ -596,6 +650,9 @@ class Handler(BaseHTTPRequestHandler):
             unread = (q.get("unread") or ["0"])[0] == "1"
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", label):
                 return self.reply(400)
+            if "notify" in q:
+                with cond:
+                    want_notify(f"{label}|{int(unread)}", q["notify"][0] == "1")
             if label != "INBOX" or unread:
                 key = f"{label}|{int(unread)}"
                 with cond:

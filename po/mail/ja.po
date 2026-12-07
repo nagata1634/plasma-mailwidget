@@ -207,3 +207,15 @@ msgstr "丸いアイコン"
 
 msgid "The round icon shows Google's G now. To show your Google account's photo there, Gmail must allow it once more: press the button and allow it on Google's page."
 msgstr "丸いアイコンには、いま Google の G を出しています。Google アカウントの写真を出すには、Gmail の許可をもう一度もらう必要があります。ボタンを押して、Google の画面で許可してください。"
+
+msgid "Notify about new mail:"
+msgstr "新着の通知:"
+
+msgid "Automatic (only for the whole inbox)"
+msgstr "自動（受信トレイ全体のときだけ）"
+
+msgid "Notify"
+msgstr "通知する"
+
+msgid "Do not notify"
+msgstr "通知しない"

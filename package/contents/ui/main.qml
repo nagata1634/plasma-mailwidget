@@ -78,7 +78,9 @@ PlasmoidItem {
     readonly property string label: Plasmoid.configuration.label || "INBOX"
     readonly property bool unreadOnly: Plasmoid.configuration.unreadOnly
     readonly property bool filtered: label !== "INBOX" || unreadOnly
-    readonly property string statePath: filtered ? "/state?label=" + encodeURIComponent(label) + "&unread=" + (unreadOnly ? "1" : "0") : "/state"
+    // notify: 0 = auto (only the whole inbox, as before), 1 = on, 2 = off; told to the helper with every request
+    readonly property bool notifyOn: Plasmoid.configuration.notify === 1 || (Plasmoid.configuration.notify === 0 && !filtered)
+    readonly property string statePath: "/state?label=" + encodeURIComponent(label) + "&unread=" + (unreadOnly ? "1" : "0") + "&notify=" + (notifyOn ? "1" : "0")
     readonly property string viewTitle: !filtered ? "" : [label === "INBOX" ? i18n("Inbox") : (Plasmoid.configuration.labelName || label), unreadOnly ? i18n("unread only") : ""].filter(x => x).join(" · ")
     property double labelsAsked: 0
     function refreshLabels() { // keep the choices for the settings page (it cannot ask the helper itself)
