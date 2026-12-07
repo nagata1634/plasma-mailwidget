@@ -7,7 +7,7 @@ for c in systemctl flatpak secret-tool wl-copy kwriteconfig6 qdbus6; do printf '
 printf '#!/bin/bash\necho "kreadconfig6 $*" >> %s/log\ncat %s/rules 2>/dev/null || true\n' "$T" "$T" > "$T/bin/kreadconfig6"; chmod +x "$T/bin/kreadconfig6"
 export PATH="$T/bin:$PATH"; mkdir -p "$HOME/.config/mailbridge"; echo t > "$HOME/.config/mailbridge/token"
 I="$here/package/contents/install-bridge.sh"; U="$HOME/.config/systemd/user"
-bash "$I" >/dev/null; ls "$HOME/.local/bin" | grep -qx mailbridge_setup.py; [ -s "$HOME/.local/share/applications/mailbridge-mail.desktop" ]; [ -s "$HOME/.local/share/applications/mailbridge-calendar.desktop" ]; [ -s "$U/mailbridge.service" ]; [ ! -e "$U/thunderbird-bg.service" ]; [ ! -e "$HOME/.local/bin/mailwidget-open-app" ]
+mkdir -p "$HOME/.local/share/applications"; echo x > "$HOME/.local/share/applications/mailbridge-mail.desktop"; bash "$I" >/dev/null; ls "$HOME/.local/bin" | grep -qx mailbridge_setup.py; [ -s "$HOME/.local/share/knotifications6/mailbridge.notifyrc" ]; [ ! -e "$HOME/.local/share/applications/mailbridge-mail.desktop" ]; [ -s "$U/mailbridge.service" ]; [ ! -e "$U/thunderbird-bg.service" ]; [ ! -e "$HOME/.local/bin/mailwidget-open-app" ]
 ! grep -qE 'thunderbird|flatpak|wl-copy|kwriteconfig6' "$T/log"; grep -q 'restart mailbridge.service' "$T/log"; echo "合格 中継だけ"
 ! bash "$I" --thunderbird >/dev/null 2>&1; ! bash "$I" --kwin-rule >/dev/null 2>&1; [ ! -e "$U/thunderbird-bg.service" ]; echo "合格 Thunderbird を入れる指定は無い"
 ! bash "$I" --nazo >/dev/null 2>&1; echo "合格 知らない指定は断る"
@@ -30,4 +30,4 @@ grep -q 'key rules $' "$T/log" && grep -q 'key count 0' "$T/log"; echo "合格 �
 
 rm "$T/bin/secret-tool"; if ! command -v secret-tool >/dev/null; then ! bash "$I" >/dev/null 2>&1; echo "合格 secret-tool が無ければ断る"; fi
 echo x > "$HOME/.local/bin/mailwidget-open-app"; echo "[Unit]" > "$U/thunderbird-bg.service"
-bash "$I" --uninstall >/dev/null 2>&1; [ -z "$(ls "$HOME/.local/bin")" ]; [ ! -e "$U/thunderbird-bg.service" ]; [ ! -e "$U/mailbridge.service" ]; [ -e "$HOME/.var/app/org.mozilla.thunderbird_esr/.thunderbird/mailwidget/prefs.js" ]; echo "合格 外す"
+bash "$I" --uninstall >/dev/null 2>&1; [ -z "$(ls "$HOME/.local/bin")" ]; [ ! -e "$U/thunderbird-bg.service" ]; [ ! -e "$U/mailbridge.service" ]; [ ! -e "$HOME/.local/share/knotifications6/mailbridge.notifyrc" ]; [ -e "$HOME/.var/app/org.mozilla.thunderbird_esr/.thunderbird/mailwidget/prefs.js" ]; echo "合格 外す"

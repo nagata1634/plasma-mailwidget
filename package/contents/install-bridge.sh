@@ -40,7 +40,8 @@ if [ "${1:-}" = "--uninstall" ]; then
   systemctl --user disable --now mailbridge.service 2>/dev/null || true
   cleanup_thunderbird
   rm -f "$BIN" "$HOME/.local/bin/mailbridge_ics.py" "$HOME/.local/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_store.py" "$HOME/.local/bin/mailbridge_google.py" \
-    "$HOME/.local/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-calendar" "$UNITS/mailbridge.service"
+    "$HOME/.local/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-calendar" "$UNITS/mailbridge.service" \
+    "$HOME/.local/share/knotifications6/mailbridge.notifyrc"
   systemctl --user daemon-reload
   ok "helper removed (the key in the wallet and ~/.config/mailbridge/ are left as they are)"
   exit 0
@@ -62,10 +63,10 @@ install -m 0755 "$HERE/bin/mailbridge-google" "$HOME/.local/bin/mailbridge-googl
 install -m 0644 "$HERE/bin/mailbridge_setup.py" "$HOME/.local/bin/mailbridge_setup.py"
 install -m 0644 "$HERE/bin/mailbridge_store.py" "$HOME/.local/bin/mailbridge_store.py"
 install -m 0644 "$HERE/systemd/mailbridge.service" "$UNITS/mailbridge.service"
-# 通知に「どのアプリか」の印を付けるための .desktop（無いと「その他のアプリケーション」扱いで履歴に残らない）
-mkdir -p "$HOME/.local/share/applications"
-install -m 0644 "$HERE/applications/mailbridge-mail.desktop" "$HOME/.local/share/applications/mailbridge-mail.desktop"
-install -m 0644 "$HERE/applications/mailbridge-calendar.desktop" "$HOME/.local/share/applications/mailbridge-calendar.desktop"
+# 通知の登録（無いと「その他のアプリケーション」扱いで履歴に残らない）。2026-12-06 の版が置いた印の .desktop は片付ける
+mkdir -p "$HOME/.local/share/knotifications6"
+install -m 0644 "$HERE/mailbridge.notifyrc" "$HOME/.local/share/knotifications6/mailbridge.notifyrc"
+rm -f "$HOME/.local/share/applications/mailbridge-mail.desktop" "$HOME/.local/share/applications/mailbridge-calendar.desktop"
 systemctl --user daemon-reload
 systemctl --user enable mailbridge.service && systemctl --user restart mailbridge.service
 for _ in 1 2 3 4 5; do [ -s "$HOME/.config/mailbridge/token" ] && break; sleep 1; done

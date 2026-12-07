@@ -71,14 +71,19 @@ with contextlib.redirect_stdout(out):
     m.notify(clock_events[0])
 check("失敗はカレンダーの失敗として記録", "notify calendar" in out.getvalue(), out.getvalue())
 
-# 6. 通知にアプリの印（desktop-entry）が付く。無いと KDE の「その他のアプリケーション」扱いで履歴（ベル）に残らない
+# 6. 通知が KDE の通知の登録（notifyrc）の種類を名乗る。名乗らないと「その他のアプリケーション」扱いで履歴（ベル）に残らない
 argvs = []
 m.subprocess.run = lambda argv, **k: (argvs.append(argv), types.SimpleNamespace(stdout="", returncode=0, stderr=""))[1]
 with contextlib.redirect_stdout(io.StringIO()):
     m.notify(ev("f", "cal1", [30]))
-check("カレンダーの通知に印が付く", any("desktop-entry:mailbridge-calendar" in x for x in argvs[0]), argvs)
-desk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../package/contents/applications")
-check("印の .desktop がある", all(os.path.exists(os.path.join(desk, f"mailbridge-{n}.desktop")) for n in ("mail", "calendar")), desk)
+check("カレンダーの通知が種類（予定の通知）を名乗る", "string:x-kde-appname:mailbridge" in " ".join(argvs[0]) and "string:x-kde-eventId:calendar" in " ".join(argvs[0]), argvs)
+m.subprocess.run = lambda argv, **k: (argvs.append(argv), types.SimpleNamespace(stdout="", returncode=0, stderr=""))[1]
+m.notify_mail({"from": "差出人", "subject": "件名"})
+check("メールの通知が種類（新着メール）を名乗る", "string:x-kde-eventId:mail" in " ".join(argvs[-1]), argvs[-1])
+import configparser
+rc = configparser.ConfigParser(interpolation=None); rc.optionxform = str
+rc.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../package/contents/mailbridge.notifyrc"), encoding="utf-8")
+check("notifyrc に名乗る種類がそろっている", {"Global", "Event/mail", "Event/calendar"} <= set(rc.sections()), rc.sections())
 
 print("\n失敗:", FAILS if FAILS else "なし")
 sys.exit(1 if FAILS else 0)

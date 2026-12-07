@@ -1,0 +1,19 @@
+# KDE の通知の登録（KNotification の notifyrc）。中継の通知はここの種類（Event）を名乗る。
+# これが無い通知は「その他のアプリケーション」扱いになり、ベル（通知の履歴）に残らない（2026-12-07）。
+# 印（desktop-entry）で名乗る形は、ランチャーに出さない NoDisplay の .desktop だと同じく「その他」扱いになるので使わない
+[Global]
+IconName=mail-unread-new
+Name=Mail and calendar widgets
+Name[ja]=メール・カレンダー（ウィジェット）
+Comment=Notifications from the Mail and Calendar widgets
+Comment[ja]=メールとカレンダーのウィジェットの通知
+
+[Event/mail]
+Name=New mail
+Name[ja]=新着メール
+Action=Popup
+
+[Event/calendar]
+Name=Event reminder
+Name[ja]=予定の通知
+Action=Popup
